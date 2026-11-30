@@ -81,15 +81,15 @@ Shader "GigDash/TwilightSky"
                     finalColor = lerp(finalColor, _CloudColor.rgb, band * 0.55);
                 }
 
-                // Crisp pixel stars in upper sky
-                if (y > 0.14)
+                // Crisp pixel stars in upper sky (projected linearly so ortho FOV renders square pinpoint stars)
+                if (y > 0.08)
                 {
-                    float2 suv = floor(float2(atan2(d.x, d.z) * 28.0, y * 56.0));
+                    float2 suv = floor(float2(d.x * 170.0, d.y * 170.0));
                     float rnd = hash21(suv);
-                    if (rnd > 0.991)
+                    if (rnd > 0.9962)
                     {
-                        half twinkle = 0.65h + 0.35h * sin(_Time.y * 3.0 + rnd * 60.0);
-                        finalColor = lerp(finalColor, _StarColor.rgb * 1.25h, twinkle);
+                        half twinkle = 0.55h + 0.45h * sin(_Time.y * 3.0 + rnd * 60.0);
+                        finalColor = lerp(finalColor, _StarColor.rgb * 1.2h, twinkle * 0.85h);
                     }
                 }
 

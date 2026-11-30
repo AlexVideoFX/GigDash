@@ -5,9 +5,9 @@ using UnityEngine;
 namespace GigDash.Gameplay
 {
     /// <summary>
-    /// Builds the 32-bar (120-beat) Scott Pilgrim twilight rooftop course:
-    /// brick rooftops, 2-layer parallax city skyline, festoon string lights,
-    /// thumping speaker stacks, neon signs, billboard trusses, and the DJ Booth tent finale.
+    /// Builds GigDash's multi-elevation Scott Pilgrim rooftop parkour course:
+    /// brick buildings with facade windows, water towers, sagging catenary festoon lights,
+    /// detailed amp stacks, neon marquees, billboard trusses, and the DJ festival tent finale.
     /// </summary>
     public class CourseGenerator : MonoBehaviour
     {
@@ -24,15 +24,19 @@ namespace GigDash.Gameplay
         Material _signMat;
         Material _creamMat;
         Material _moonMat;
+        Material _wireMat;
+        Material _hazeMat;
 
         Transform _farParallax;
         Transform _midParallax;
         readonly List<ObstacleTrigger> _spawnedObstacles = new();
+        readonly List<RooftopSpan> _rooftopSpans = new();
 
         public IReadOnlyList<ObstacleTrigger> SpawnedObstacles => _spawnedObstacles;
+        public IReadOnlyList<RooftopSpan> RooftopSpans => _rooftopSpans;
         public float FinishWorldX => finishBeat * unitsPerBeat;
 
-        public List<ObstacleTrigger> BuildCourse()
+        public (List<ObstacleTrigger> obstacles, List<RooftopSpan> rooftops) BuildCourse()
         {
             ClearExisting();
             EnsureMaterials();
@@ -42,61 +46,71 @@ namespace GigDash.Gameplay
 
             BuildBackdrop(root.transform);
 
-            var gapBeats = new List<(float startBeat, float endBeat)>
-            {
-                (15.2f, 18.0f),
-                (39.2f, 42.2f),
-                (63.2f, 66.2f),
-                (85.2f, 88.2f),
-                (107.2f, 110.2f),
-            };
+            // Multi-elevation rooftop layout (real vertical parkour!)
+            _rooftopSpans.Add(new RooftopSpan { startBeat = -4f, endBeat = 15.2f, topY = 0.0f });
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 18.0f, endBeat = 39.2f, topY = 1.2f });
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 42.2f, endBeat = 63.2f, topY = 0.3f });
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 66.2f, endBeat = 85.2f, topY = 2.0f });
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 88.2f, endBeat = 107.2f, topY = 0.8f });
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 110.2f, endBeat = finishBeat + 14f, topY = 1.5f });
 
-            BuildRooftopSegments(root.transform, gapBeats);
-            BuildFestoonLights(root.transform);
+            for (int i = 0; i < _rooftopSpans.Count; i++)
+                CreateBuilding(root.transform, i, _rooftopSpans[i]);
 
-            // Intro
-            SpawnSpeakerVault(root.transform, 8f, perfectArc: false);
+            BuildSpanningCables(root.transform);
 
-            // Verse 1 (4-beat groove)
-            SpawnLeapGap(root.transform, 15.2f, 2.8f, 2.15f);
-            SpawnSpeakerVault(root.transform, 20f, perfectArc: true);
-            SpawnSignSlide(root.transform, 24f);
-            SpawnSpeakerVault(root.transform, 28f, perfectArc: false);
-            SpawnWallKick(root.transform, 32f);
+            // Intro (y = 0.0)
+            SpawnSpeakerVault(root.transform, 8f, 0.0f, 0.0f, perfectArc: false);
 
-            // Pre-Chorus (2-beat doubles)
-            SpawnSpeakerVault(root.transform, 36.5f, perfectArc: true);
-            SpawnLeapGap(root.transform, 39.2f, 3.0f, 2.25f);
-            SpawnSpeakerVault(root.transform, 45f, perfectArc: false);
-            SpawnSpeakerVault(root.transform, 47.5f, perfectArc: true);
+            // Gap 1: Climb UP onto Elevated Club Roof (0.0 -> 1.2)
+            SpawnLeapGap(root.transform, 15.2f, 2.8f, 0.0f, 1.2f, 2.0f);
 
-            // Chorus Drop
-            SpawnSignSlide(root.transform, 52f);
-            SpawnWallKick(root.transform, 56f);
-            SpawnSpeakerVault(root.transform, 60f, perfectArc: true);
-            SpawnLeapGap(root.transform, 63.2f, 3.0f, 2.3f);
-            SpawnSpeakerVault(root.transform, 69f, perfectArc: false);
-            SpawnSignSlide(root.transform, 73f);
-            SpawnWallKick(root.transform, 77f);
-            SpawnSpeakerVault(root.transform, 81f, perfectArc: true);
-            SpawnLeapGap(root.transform, 85.2f, 3.0f, 2.3f);
+            // Verse 1 (y = 1.2)
+            SpawnSpeakerVault(root.transform, 21f, 1.2f, 1.2f, perfectArc: true);
+            SpawnSignSlide(root.transform, 25f, 1.2f);
+            SpawnSpeakerVault(root.transform, 29.5f, 1.2f, 1.2f, perfectArc: false);
+            SpawnWallKick(root.transform, 33.5f, 1.2f, 1.2f);
 
-            // Bridge & Finale Dash
-            SpawnSpeakerVault(root.transform, 92f, perfectArc: false);
-            SpawnSpeakerVault(root.transform, 95f, perfectArc: true);
-            SpawnSignSlide(root.transform, 99f);
-            SpawnWallKick(root.transform, 103f);
-            SpawnLeapGap(root.transform, 107.2f, 3.0f, 2.35f);
-            SpawnSpeakerVault(root.transform, 113f, perfectArc: true);
+            // Gap 2: Drop DOWN to Alley Roof (1.2 -> 0.3)
+            SpawnLeapGap(root.transform, 39.2f, 3.0f, 1.2f, 0.3f, 2.1f);
 
-            BuildDjFinishBooth(root.transform, finishBeat);
+            // Pre-Chorus 2-Beat Doubles (y = 0.3)
+            SpawnSpeakerVault(root.transform, 46f, 0.3f, 0.3f, perfectArc: false);
+            SpawnSpeakerVault(root.transform, 48.5f, 0.3f, 0.3f, perfectArc: true);
+            SpawnSignSlide(root.transform, 52.5f, 0.3f);
+            SpawnWallKick(root.transform, 57f, 0.3f, 0.3f);
 
-            return new List<ObstacleTrigger>(_spawnedObstacles);
+            // Gap 3: Launch UP to High Billboard Catwalk (0.3 -> 2.0)
+            SpawnLeapGap(root.transform, 63.2f, 3.0f, 0.3f, 2.0f, 2.3f);
+
+            // Chorus High Roof (y = 2.0)
+            SpawnSpeakerVault(root.transform, 69.5f, 2.0f, 2.0f, perfectArc: true);
+            SpawnSignSlide(root.transform, 74f, 2.0f);
+            SpawnWallKick(root.transform, 78f, 2.0f, 2.0f);
+            SpawnSpeakerVault(root.transform, 81.5f, 2.0f, 2.0f, perfectArc: false);
+
+            // Gap 4: Big Reverse-Gainer Drop (2.0 -> 0.8)
+            SpawnLeapGap(root.transform, 85.2f, 3.0f, 2.0f, 0.8f, 2.2f);
+
+            // Bridge (y = 0.8)
+            SpawnSpeakerVault(root.transform, 92f, 0.8f, 0.8f, perfectArc: false);
+            SpawnSpeakerVault(root.transform, 95f, 0.8f, 0.8f, perfectArc: true);
+            SpawnSignSlide(root.transform, 99.5f, 0.8f);
+            SpawnWallKick(root.transform, 103.5f, 0.8f, 0.8f);
+
+            // Gap 5: Final Climb onto Festival Stage Roof (0.8 -> 1.5)
+            SpawnLeapGap(root.transform, 107.2f, 3.0f, 0.8f, 1.5f, 2.25f);
+            SpawnSpeakerVault(root.transform, 114f, 1.5f, 1.5f, perfectArc: true);
+
+            BuildDjFinishBooth(root.transform, finishBeat, 1.5f);
+
+            return (new List<ObstacleTrigger>(_spawnedObstacles), new List<RooftopSpan>(_rooftopSpans));
         }
 
         void ClearExisting()
         {
             _spawnedObstacles.Clear();
+            _rooftopSpans.Clear();
             for (int i = transform.childCount - 1; i >= 0; i--)
                 DestroyImmediate(transform.GetChild(i).gameObject);
         }
@@ -108,21 +122,27 @@ namespace GigDash.Gameplay
 
             _rooftopMat = new Material(brick) { name = "Course_RooftopBrick" };
             _rooftopMat.SetColor("_BaseColor", Palette.RooftopBrick);
-            _rooftopMat.SetColor("_AltBrickColor", Palette.SkyHorizon * 0.9f);
+            _rooftopMat.SetColor("_AltBrickColor", Palette.SkyHorizon * 0.88f);
             _rooftopMat.SetColor("_MortarColor", Palette.NightIndigo);
             _rooftopMat.SetVector("_BrickScale", new Vector4(1.4f, 2.6f, 0f, 0f));
             _rooftopMat.SetColor("_OutlineColor", Palette.InkOutline);
             _rooftopMat.SetFloat("_OutlineWidth", 2.0f);
 
-            _speakerMat = MakeToonMat("Course_Speaker", toon, Palette.PropSteel, 2.5f, Color.black);
-            _magentaMat = MakeToonMat("Course_Magenta", toon, Palette.MagentaHot, 2.0f, Palette.MagentaHot * 0.45f);
-            _cyanMat = MakeToonMat("Course_Cyan", toon, Palette.CyanBeat, 2.0f, Palette.CyanBeat * 0.55f);
-            _goldMat = MakeToonMat("Course_Gold", toon, Palette.AccentGold, 2.0f, Palette.AccentGold * 0.40f);
+            _speakerMat = MakeToonMat("Course_Speaker", toon, Palette.PropSteel, 2.2f, Color.black);
+            _magentaMat = MakeToonMat("Course_Magenta", toon, Palette.MagentaHot, 2.0f, Palette.MagentaHot * 0.48f);
+            _cyanMat = MakeToonMat("Course_Cyan", toon, Palette.CyanBeat, 2.0f, Palette.CyanBeat * 0.58f);
+            _goldMat = MakeToonMat("Course_Gold", toon, Palette.AccentGold, 2.0f, Palette.AccentGold * 0.45f);
             _skylineMidMat = MakeToonMat("Course_SkylineMid", toon, Palette.SkylineSilhouette, 1.0f, Color.black);
             _skylineFarMat = MakeToonMat("Course_SkylineFar", toon, Palette.NightIndigo * 0.92f, 0f, Color.black);
-            _signMat = MakeToonMat("Course_Sign", toon, Palette.NightIndigo, 2.5f, Color.black);
+            _signMat = MakeToonMat("Course_Sign", toon, Palette.NightIndigo, 2.2f, Color.black);
             _creamMat = MakeToonMat("Course_Cream", toon, Palette.CreamText, 2.0f, Palette.CreamText * 0.25f);
-            _moonMat = MakeToonMat("Course_Moon", toon, Palette.MagentaHot, 2.0f, Palette.MagentaHot * 0.65f);
+            _moonMat = MakeToonMat("Course_Moon", toon, Palette.MagentaHot, 2.0f, Palette.MagentaHot * 0.70f);
+            _wireMat = new Material(Shader.Find("Sprites/Default")) { color = Palette.InkOutline };
+
+            _hazeMat = new Material(Shader.Find("Sprites/Default"))
+            {
+                color = new Color(Palette.MagentaHot.r, Palette.MagentaHot.g, Palette.MagentaHot.b, 0.14f)
+            };
         }
 
         Material MakeToonMat(string matName, Shader shader, Color baseColor, float outline, Color emission)
@@ -145,20 +165,29 @@ namespace GigDash.Gameplay
             _midParallax = new GameObject("MidParallaxSkyline").transform;
             _midParallax.SetParent(parent);
 
+            // Soft horizon glow ribbon behind the city
+            var haze = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            haze.name = "HorizonHaze";
+            haze.transform.SetParent(_farParallax);
+            haze.transform.position = new Vector3(40f, 1.5f, 30f);
+            haze.transform.localScale = new Vector3(260f, 6f, 1f);
+            DestroyImmediate(haze.GetComponent<Collider>());
+            haze.GetComponent<Renderer>().sharedMaterial = _hazeMat;
+
             // Glowing hot-magenta moon
             var moon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             moon.name = "MagentaMoon";
             moon.transform.SetParent(_farParallax);
-            moon.transform.position = new Vector3(11f, 5.1f, 28f);
-            moon.transform.localScale = new Vector3(4.2f, 4.2f, 0.2f);
+            moon.transform.position = new Vector3(11.5f, 5.2f, 28f);
+            moon.transform.localScale = new Vector3(4.0f, 4.0f, 0.2f);
             DestroyImmediate(moon.GetComponent<Collider>());
             moon.GetComponent<Renderer>().sharedMaterial = _moonMat;
 
             var rng = new System.Random(2026);
 
-            // Far silhouette towers
+            // Far silhouette towers with spires and tiered roofs
             float farX = -18f;
-            for (int i = 0; i < 34; i++)
+            for (int i = 0; i < 36; i++)
             {
                 float w = rng.Next(4, 8);
                 float h = rng.Next(5, 10);
@@ -170,29 +199,49 @@ namespace GigDash.Gameplay
                 DestroyImmediate(bldg.GetComponent<Collider>());
                 bldg.GetComponent<Renderer>().sharedMaterial = _skylineFarMat;
 
-                if (i % 3 == 0)
+                // Tiered penthouse cap
+                var cap = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cap.name = "PenthouseCap";
+                cap.transform.SetParent(bldg.transform);
+                cap.transform.localPosition = new Vector3(0f, 0.54f, 0f);
+                cap.transform.localScale = new Vector3(0.65f, 0.12f, 1f);
+                DestroyImmediate(cap.GetComponent<Collider>());
+                cap.GetComponent<Renderer>().sharedMaterial = _skylineFarMat;
+
+                if (i % 2 == 0)
                 {
                     var spire = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     spire.name = "Antenna";
                     spire.transform.SetParent(bldg.transform);
-                    spire.transform.localPosition = new Vector3(0f, 0.62f, 0f);
-                    spire.transform.localScale = new Vector3(0.06f, 0.25f, 0.2f);
+                    spire.transform.localPosition = new Vector3(0.1f, 0.68f, 0f);
+                    spire.transform.localScale = new Vector3(0.05f, 0.22f, 0.2f);
                     DestroyImmediate(spire.GetComponent<Collider>());
                     spire.GetComponent<Renderer>().sharedMaterial = _skylineFarMat;
+
+                    if (i % 4 == 0)
+                    {
+                        var beacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                        beacon.name = "Beacon";
+                        beacon.transform.SetParent(spire.transform);
+                        beacon.transform.localPosition = new Vector3(0f, 0.55f, 0f);
+                        beacon.transform.localScale = new Vector3(2.2f, 0.6f, 0.8f);
+                        DestroyImmediate(beacon.GetComponent<Collider>());
+                        beacon.GetComponent<Renderer>().sharedMaterial = _magentaMat;
+                    }
                 }
-                farX += w * 0.9f + 0.8f;
+                farX += w * 0.88f + 0.7f;
             }
 
-            // Midground buildings with crisp 2x3 lit windows & rooftop props
+            // Midground detailed buildings with window grids, neon rooftop signs & water towers
             float midX = -14f;
-            for (int i = 0; i < 38; i++)
+            for (int i = 0; i < 40; i++)
             {
                 float w = rng.Next(4, 7);
                 float h = rng.Next(4, 7);
                 var bldg = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 bldg.name = $"MidSkyline_{i}";
                 bldg.transform.SetParent(_midParallax);
-                bldg.transform.position = new Vector3(midX, h * 0.5f - 3.4f, 13f);
+                bldg.transform.position = new Vector3(midX, h * 0.5f - 3.5f, 13f);
                 bldg.transform.localScale = new Vector3(w, h, 1f);
                 DestroyImmediate(bldg.GetComponent<Collider>());
                 bldg.GetComponent<Renderer>().sharedMaterial = _skylineMidMat;
@@ -206,220 +255,394 @@ namespace GigDash.Gameplay
                         win.name = "WindowGlow";
                         win.transform.SetParent(bldg.transform);
                         win.transform.localPosition = new Vector3(wx == 0 ? -0.20f : 0.20f, 0.26f - wy * 0.16f, -0.52f);
-                        win.transform.localScale = new Vector3(0.06f, 0.05f, 0.05f);
+                        win.transform.localScale = new Vector3(0.07f, 0.05f, 0.05f);
                         DestroyImmediate(win.GetComponent<Collider>());
                         win.GetComponent<Renderer>().sharedMaterial = (i + wy) % 5 == 0 ? _cyanMat : _goldMat;
                     }
                 }
 
-                midX += w + 1.4f;
-            }
-        }
-
-        void BuildRooftopSegments(Transform parent, List<(float startBeat, float endBeat)> gaps)
-        {
-            float currentBeat = -4f;
-            int segIndex = 0;
-            foreach (var gap in gaps)
-            {
-                CreateRooftopSegment(parent, segIndex++, currentBeat, gap.startBeat);
-                currentBeat = gap.endBeat;
-            }
-            CreateRooftopSegment(parent, segIndex, currentBeat, finishBeat + 14f);
-        }
-
-        void CreateRooftopSegment(Transform parent, int index, float startBeat, float endBeat)
-        {
-            float startX = startBeat * unitsPerBeat;
-            float endX = endBeat * unitsPerBeat;
-            float width = Mathf.Max(2f, endX - startX);
-
-            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            floor.name = $"RooftopSegment_{index}";
-            floor.transform.SetParent(parent);
-            floor.transform.position = new Vector3((startX + endX) * 0.5f, -1.5f, 0f);
-            floor.transform.localScale = new Vector3(width, 3f, 3.6f);
-            floor.GetComponent<Renderer>().sharedMaterial = _rooftopMat;
-
-            // Dark parapet coping along rooftop top edge
-            var trim = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            trim.name = "RooftopTrim";
-            trim.transform.SetParent(floor.transform);
-            trim.transform.localPosition = new Vector3(0f, 0.485f, 0f);
-            trim.transform.localScale = new Vector3(1f, 0.06f, 1.04f);
-            DestroyImmediate(trim.GetComponent<Collider>());
-            trim.GetComponent<Renderer>().sharedMaterial = _signMat;
-
-            // Background rooftop AC units / vents so rooftops look lived-in
-            for (float b = startBeat + 3f; b < endBeat - 3f; b += 11f)
-            {
-                var vent = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                vent.name = "RooftopACUnit";
-                vent.transform.SetParent(parent);
-                vent.transform.position = new Vector3(b * unitsPerBeat, 0.45f, 2.2f);
-                vent.transform.localScale = new Vector3(1.4f, 0.9f, 0.9f);
-                DestroyImmediate(vent.GetComponent<Collider>());
-                vent.GetComponent<Renderer>().sharedMaterial = _speakerMat;
-            }
-        }
-
-        void BuildFestoonLights(Transform parent)
-        {
-            var lightsRoot = new GameObject("FestoonLights");
-            lightsRoot.transform.SetParent(parent);
-
-            for (float beat = 4f; beat < finishBeat - 4f; beat += 14f)
-            {
-                float x = beat * unitsPerBeat;
-                var pole = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                pole.name = $"LightPole_{beat}";
-                pole.transform.SetParent(lightsRoot.transform);
-                pole.transform.position = new Vector3(x, 1.8f, 1.9f);
-                pole.transform.localScale = new Vector3(0.14f, 3.6f, 0.14f);
-                DestroyImmediate(pole.GetComponent<Collider>());
-                pole.GetComponent<Renderer>().sharedMaterial = _signMat;
-
-                // String of 4 glowing festoon bulbs arcing toward next pole
-                for (int k = 1; k <= 4; k++)
+                if (i % 5 == 2)
                 {
-                    float t = k / 5f;
-                    float bx = x + t * (7f * unitsPerBeat);
-                    float sag = Mathf.Sin(t * Mathf.PI) * 0.55f;
-                    var bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    bulb.name = "FestoonBulb";
-                    bulb.transform.SetParent(lightsRoot.transform);
-                    bulb.transform.position = new Vector3(bx, 3.55f - sag, 1.9f);
-                    bulb.transform.localScale = Vector3.one * 0.22f;
-                    DestroyImmediate(bulb.GetComponent<Collider>());
-                    bulb.GetComponent<Renderer>().sharedMaterial = (k % 2 == 0) ? _magentaMat : _goldMat;
+                    var roofNeon = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    roofNeon.name = "SkylineNeon";
+                    roofNeon.transform.SetParent(bldg.transform);
+                    roofNeon.transform.localPosition = new Vector3(0f, 0.56f, -0.1f);
+                    roofNeon.transform.localScale = new Vector3(0.55f, 0.10f, 0.2f);
+                    DestroyImmediate(roofNeon.GetComponent<Collider>());
+                    roofNeon.GetComponent<Renderer>().sharedMaterial = (i % 10 == 2) ? _cyanMat : _magentaMat;
+                }
+
+                if (i % 4 == 1)
+                {
+                    BuildWaterTower(_midParallax, new Vector3(midX + w * 0.15f, h - 3.5f, 12.2f), 0.72f);
+                }
+
+                midX += w + 1.2f;
+            }
+        }
+
+        void CreateBuilding(Transform parent, int index, RooftopSpan span)
+        {
+            float startX = span.startBeat * unitsPerBeat;
+            float endX = span.endBeat * unitsPerBeat;
+            float width = Mathf.Max(4f, endX - startX);
+            float centerX = (startX + endX) * 0.5f;
+            const float buildingHeight = 14f;
+
+            var bldg = new GameObject($"Building_{index}_Y{span.topY:F1}");
+            bldg.transform.SetParent(parent);
+
+            var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            body.name = "BrickFacade";
+            body.transform.SetParent(bldg.transform);
+            body.transform.position = new Vector3(centerX, span.topY - buildingHeight * 0.5f, 0f);
+            body.transform.localScale = new Vector3(width, buildingHeight, 3.6f);
+            body.GetComponent<Renderer>().sharedMaterial = _rooftopMat;
+
+            // Dark parapet coping + crenellation teeth along top roof edge
+            var coping = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            coping.name = "ParapetCoping";
+            coping.transform.SetParent(bldg.transform);
+            coping.transform.position = new Vector3(centerX, span.topY - 0.10f, -0.05f);
+            coping.transform.localScale = new Vector3(width + 0.16f, 0.22f, 3.75f);
+            DestroyImmediate(coping.GetComponent<Collider>());
+            coping.GetComponent<Renderer>().sharedMaterial = _signMat;
+
+            // Facade recessed windows on front face below rooftop
+            for (float wx = startX + 2.2f; wx < endX - 2.0f; wx += 3.6f)
+            {
+                var frame = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                frame.name = "FacadeWindowFrame";
+                frame.transform.SetParent(bldg.transform);
+                frame.transform.position = new Vector3(wx, span.topY - 1.55f, -1.81f);
+                frame.transform.localScale = new Vector3(1.1f, 1.35f, 0.08f);
+                DestroyImmediate(frame.GetComponent<Collider>());
+                frame.GetComponent<Renderer>().sharedMaterial = _signMat;
+
+                var glass = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                glass.name = "FacadeWindowGlass";
+                glass.transform.SetParent(frame.transform);
+                glass.transform.localPosition = new Vector3(0f, 0f, -0.45f);
+                glass.transform.localScale = new Vector3(0.76f, 0.78f, 0.3f);
+                DestroyImmediate(glass.GetComponent<Collider>());
+                bool lit = Mathf.RoundToInt(wx) % 2 == 0;
+                glass.GetComponent<Renderer>().sharedMaterial = lit ? _goldMat : _skylineFarMat;
+            }
+
+            // Fire-escape landing balcony on right edge of building before gaps
+            if (index < _rooftopSpans.Count - 1)
+            {
+                var balcony = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                balcony.name = "EdgeLaunchLip";
+                balcony.transform.SetParent(bldg.transform);
+                balcony.transform.position = new Vector3(endX - 0.3f, span.topY - 0.15f, -1.4f);
+                balcony.transform.localScale = new Vector3(1.1f, 0.25f, 1.2f);
+                DestroyImmediate(balcony.GetComponent<Collider>());
+                balcony.GetComponent<Renderer>().sharedMaterial = _cyanMat;
+            }
+
+            // Detailed rooftop silhouette props pushed cleanly behind play lane (z = 4.2)
+            float propBeat = span.startBeat + (index == 0 ? 7.5f : 4.0f);
+            int propIdx = 0;
+            while (propBeat < span.endBeat - 4f)
+            {
+                float px = propBeat * unitsPerBeat;
+                if (propIdx % 2 == 0)
+                    BuildWaterTower(bldg.transform, new Vector3(px, span.topY, 4.2f), 0.85f);
+                else
+                    BuildVentPipeCluster(bldg.transform, new Vector3(px, span.topY, 3.8f));
+
+                propBeat += 10f;
+                propIdx++;
+            }
+        }
+
+        void BuildWaterTower(Transform parent, Vector3 basePos, float scale)
+        {
+            var tower = new GameObject("WaterTower");
+            tower.transform.SetParent(parent);
+            tower.transform.position = basePos;
+            tower.transform.localScale = Vector3.one * scale;
+
+            // 4 legs
+            for (int lx = -1; lx <= 1; lx += 2)
+            {
+                for (int lz = -1; lz <= 1; lz += 2)
+                {
+                    var leg = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    leg.name = "Leg";
+                    leg.transform.SetParent(tower.transform);
+                    leg.transform.localPosition = new Vector3(lx * 0.42f, 0.65f, lz * 0.42f);
+                    leg.transform.localRotation = Quaternion.Euler(lz * -6f, 0f, lx * 6f);
+                    leg.transform.localScale = new Vector3(0.11f, 1.35f, 0.11f);
+                    DestroyImmediate(leg.GetComponent<Collider>());
+                    leg.GetComponent<Renderer>().sharedMaterial = _signMat;
+                }
+            }
+
+            // Cylindrical barrel (darker silhouette so foreground courier pops cleanly)
+            var tank = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            tank.name = "TankBarrel";
+            tank.transform.SetParent(tower.transform);
+            tank.transform.localPosition = new Vector3(0f, 1.85f, 0f);
+            tank.transform.localScale = new Vector3(1.10f, 0.62f, 1.10f);
+            DestroyImmediate(tank.GetComponent<Collider>());
+            tank.GetComponent<Renderer>().sharedMaterial = _skylineMidMat;
+
+            // Sleek dome roof cap + finial spire (no jagged stair silhouette)
+            var dome = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            dome.name = "TankDome";
+            dome.transform.SetParent(tower.transform);
+            dome.transform.localPosition = new Vector3(0f, 2.48f, 0f);
+            dome.transform.localScale = new Vector3(1.18f, 0.56f, 1.18f);
+            DestroyImmediate(dome.GetComponent<Collider>());
+            dome.GetComponent<Renderer>().sharedMaterial = _signMat;
+
+            var finial = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            finial.name = "TankFinial";
+            finial.transform.SetParent(tower.transform);
+            finial.transform.localPosition = new Vector3(0f, 2.86f, 0f);
+            finial.transform.localScale = new Vector3(0.08f, 0.30f, 0.08f);
+            DestroyImmediate(finial.GetComponent<Collider>());
+            finial.GetComponent<Renderer>().sharedMaterial = _signMat;
+        }
+
+        void BuildVentPipeCluster(Transform parent, Vector3 basePos)
+        {
+            var vent = new GameObject("VentCluster");
+            vent.transform.SetParent(parent);
+            vent.transform.position = basePos;
+
+            var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.name = "ACBody";
+            box.transform.SetParent(vent.transform);
+            box.transform.localPosition = new Vector3(0f, 0.45f, 0f);
+            box.transform.localScale = new Vector3(1.25f, 0.9f, 0.85f);
+            DestroyImmediate(box.GetComponent<Collider>());
+            box.GetComponent<Renderer>().sharedMaterial = _speakerMat;
+
+            var grille = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            grille.name = "FanGrille";
+            grille.transform.SetParent(box.transform);
+            grille.transform.localPosition = new Vector3(-0.18f, 0f, -0.52f);
+            grille.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            grille.transform.localScale = new Vector3(0.45f, 0.05f, 0.58f);
+            DestroyImmediate(grille.GetComponent<Collider>());
+            grille.GetComponent<Renderer>().sharedMaterial = _signMat;
+
+            var pipe = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            pipe.name = "ExhaustPipe";
+            pipe.transform.SetParent(vent.transform);
+            pipe.transform.localPosition = new Vector3(0.85f, 0.85f, 0.1f);
+            pipe.transform.localScale = new Vector3(0.24f, 0.85f, 0.24f);
+            DestroyImmediate(pipe.GetComponent<Collider>());
+            pipe.GetComponent<Renderer>().sharedMaterial = _signMat;
+        }
+
+        void BuildSpanningCables(Transform parent)
+        {
+            var cableRoot = new GameObject("FestoonLightCables");
+            cableRoot.transform.SetParent(parent);
+
+            var poleAnchors = new List<Vector3>();
+            foreach (var span in _rooftopSpans)
+            {
+                for (float beat = span.startBeat + 2.5f; beat < span.endBeat - 1.5f; beat += 8f)
+                {
+                    float x = beat * unitsPerBeat;
+                    var pole = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    pole.name = $"StringLightPole_{beat}";
+                    pole.transform.SetParent(cableRoot.transform);
+                    pole.transform.position = new Vector3(x, span.topY + 2.15f, 2.1f);
+                    pole.transform.localScale = new Vector3(0.14f, 4.3f, 0.14f);
+                    DestroyImmediate(pole.GetComponent<Collider>());
+                    pole.GetComponent<Renderer>().sharedMaterial = _signMat;
+
+                    poleAnchors.Add(new Vector3(x, span.topY + 4.2f, 2.1f));
+                }
+            }
+
+            // Connect consecutive poles with real sagging catenary LineRenderers + lush festoon bulbs
+            for (int i = 0; i < poleAnchors.Count - 1; i++)
+            {
+                Vector3 a = poleAnchors[i];
+                Vector3 b = poleAnchors[i + 1];
+                if (Vector3.Distance(a, b) > 55f) continue;
+
+                var wireGo = new GameObject($"FestoonWire_{i}");
+                wireGo.transform.SetParent(cableRoot.transform);
+                var lr = wireGo.AddComponent<LineRenderer>();
+                lr.useWorldSpace = true;
+                lr.positionCount = 15;
+                lr.startWidth = 0.055f;
+                lr.endWidth = 0.055f;
+                lr.sharedMaterial = _wireMat;
+
+                for (int p = 0; p < 15; p++)
+                {
+                    float t = p / 14f;
+                    Vector3 pt = Vector3.Lerp(a, b, t);
+                    pt.y -= Mathf.Sin(t * Mathf.PI) * 1.15f;
+                    lr.SetPosition(p, pt);
+
+                    if (p > 0 && p < 14 && p % 2 == 1)
+                    {
+                        var bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                        bulb.name = "FestoonBulb";
+                        bulb.transform.SetParent(wireGo.transform);
+                        bulb.transform.position = pt + Vector3.down * 0.09f;
+                        bulb.transform.localScale = Vector3.one * 0.22f;
+                        DestroyImmediate(bulb.GetComponent<Collider>());
+                        int colMod = (i + p) % 3;
+                        bulb.GetComponent<Renderer>().sharedMaterial = colMod == 0 ? _magentaMat : (colMod == 1 ? _goldMat : _cyanMat);
+                    }
                 }
             }
         }
 
-        void SpawnSpeakerVault(Transform parent, float beat, bool perfectArc)
+        void SpawnSpeakerVault(Transform parent, float beat, float startY, float landY, bool perfectArc)
         {
             float x = beat * unitsPerBeat;
             var root = new GameObject($"SpeakerStack_{beat}");
             root.transform.SetParent(parent);
-            root.transform.position = new Vector3(x, 0f, 0f);
+            root.transform.position = new Vector3(x, startY, 0f);
 
             var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            body.name = "SpeakerBox";
+            body.name = "SpeakerCabinet";
             body.transform.SetParent(root.transform);
-            body.transform.localPosition = new Vector3(0f, 0.65f, 0f);
-            body.transform.localScale = new Vector3(1.15f, 1.3f, 1.15f);
-            body.GetComponent<Renderer>().sharedMaterial = _speakerMat;
+            body.transform.localPosition = new Vector3(0f, 0.68f, 0f);
+            body.transform.localScale = new Vector3(1.22f, 1.36f, 1.15f);
+            body.GetComponent<Renderer>().sharedMaterial = _signMat;
             body.AddComponent<BeatSpeakerPulse>();
 
-            // Top mini amp head
+            // Steel recessed front baffle
+            var baffle = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            baffle.name = "SpeakerBaffle";
+            baffle.transform.SetParent(body.transform);
+            baffle.transform.localPosition = new Vector3(0f, 0f, -0.05f);
+            baffle.transform.localScale = new Vector3(0.86f, 0.88f, 0.96f);
+            DestroyImmediate(baffle.GetComponent<Collider>());
+            baffle.GetComponent<Renderer>().sharedMaterial = _speakerMat;
+
+            // Top mini amp head with glowing cyan dial bar
             var head = GameObject.CreatePrimitive(PrimitiveType.Cube);
             head.name = "AmpHead";
             head.transform.SetParent(body.transform);
-            head.transform.localPosition = new Vector3(0f, 0.56f, 0f);
+            head.transform.localPosition = new Vector3(0f, 0.58f, 0f);
             head.transform.localScale = new Vector3(0.86f, 0.22f, 0.86f);
             DestroyImmediate(head.GetComponent<Collider>());
-            head.GetComponent<Renderer>().sharedMaterial = _signMat;
+            head.GetComponent<Renderer>().sharedMaterial = _speakerMat;
 
-            // Dual glowing magenta speaker cones
+            var dialBar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            dialBar.name = "AmpDialBar";
+            dialBar.transform.SetParent(head.transform);
+            dialBar.transform.localPosition = new Vector3(0f, 0f, -0.52f);
+            dialBar.transform.localScale = new Vector3(0.75f, 0.35f, 0.1f);
+            DestroyImmediate(dialBar.GetComponent<Collider>());
+            dialBar.GetComponent<Renderer>().sharedMaterial = _goldMat;
+
+            // Dual layered magenta speaker cones + dark dust caps
             for (int c = 0; c < 2; c++)
             {
-                var cone = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                cone.name = $"SpeakerCone_{c}";
-                cone.transform.SetParent(body.transform);
-                cone.transform.localPosition = new Vector3(0f, c == 0 ? 0.22f : -0.22f, -0.52f);
-                cone.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                cone.transform.localScale = new Vector3(0.54f, 0.06f, 0.54f);
-                DestroyImmediate(cone.GetComponent<Collider>());
-                cone.GetComponent<Renderer>().sharedMaterial = _magentaMat;
+                float cy = c == 0 ? 0.21f : -0.21f;
+                var ring = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                ring.name = $"SpeakerRing_{c}";
+                ring.transform.SetParent(body.transform);
+                ring.transform.localPosition = new Vector3(0f, cy, -0.52f);
+                ring.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                ring.transform.localScale = new Vector3(0.56f, 0.05f, 0.52f);
+                DestroyImmediate(ring.GetComponent<Collider>());
+                ring.GetComponent<Renderer>().sharedMaterial = _magentaMat;
+
+                var cap = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                cap.name = $"SpeakerCap_{c}";
+                cap.transform.SetParent(body.transform);
+                cap.transform.localPosition = new Vector3(0f, cy, -0.56f);
+                cap.transform.localScale = new Vector3(0.22f, 0.20f, 0.10f);
+                DestroyImmediate(cap.GetComponent<Collider>());
+                cap.GetComponent<Renderer>().sharedMaterial = _signMat;
             }
 
-            // Glowing cyan VU strip on left side
-            var vu = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            vu.name = "VUMeter";
-            vu.transform.SetParent(body.transform);
-            vu.transform.localPosition = new Vector3(-0.52f, 0f, -0.25f);
-            vu.transform.localScale = new Vector3(0.06f, 0.72f, 0.14f);
-            DestroyImmediate(vu.GetComponent<Collider>());
-            vu.GetComponent<Renderer>().sharedMaterial = _cyanMat;
-
-            var trigger = AttachTrigger(root, ParkourMoveType.VaultSpeaker, beat, 1.4f, 1.95f, Palette.CyanBeat);
+            var trigger = AttachTrigger(root, ParkourMoveType.VaultSpeaker, beat, 1.4f, 1.95f, landY, Palette.CyanBeat);
             _spawnedObstacles.Add(trigger);
 
-            SpawnDiamondArc(parent, beat, beat + 1.4f, 2.05f, perfectArc ? 3 : 2);
+            SpawnDiamondArc(parent, beat, beat + 1.4f, startY, landY, 2.0f, perfectArc ? 3 : 2);
         }
 
-        void SpawnLeapGap(Transform parent, float startBeat, float gapBeats, float height)
+        void SpawnLeapGap(Transform parent, float startBeat, float gapBeats, float startY, float landY, float height)
         {
             float x = startBeat * unitsPerBeat;
             var root = new GameObject($"GapEdge_{startBeat}");
             root.transform.SetParent(parent);
-            root.transform.position = new Vector3(x, 0f, 0f);
+            root.transform.position = new Vector3(x, startY, 0f);
 
-            var trigger = AttachTrigger(root, ParkourMoveType.LeapGap, startBeat, gapBeats, height, Palette.CyanBeat);
+            var trigger = AttachTrigger(root, ParkourMoveType.LeapGap, startBeat, gapBeats, height, landY, Palette.CyanBeat);
             _spawnedObstacles.Add(trigger);
 
-            SpawnDiamondArc(parent, startBeat + 0.2f, startBeat + gapBeats - 0.2f, height + 0.35f, 3);
+            SpawnDiamondArc(parent, startBeat + 0.2f, startBeat + gapBeats - 0.2f, startY, landY, height + 0.25f, 3);
         }
 
-        void SpawnSignSlide(Transform parent, float beat)
+        void SpawnSignSlide(Transform parent, float beat, float groundY)
         {
             float x = beat * unitsPerBeat;
             var root = new GameObject($"NeonSignSlide_{beat}");
             root.transform.SetParent(parent);
-            root.transform.position = new Vector3(x, 0f, 0f);
+            root.transform.position = new Vector3(x, groundY, 0f);
 
-            // Overhead steel frame + glowing neon marquee
             var sign = GameObject.CreatePrimitive(PrimitiveType.Cube);
             sign.name = "OverheadNeonSign";
             sign.transform.SetParent(root.transform);
-            sign.transform.localPosition = new Vector3(0f, 2.2f, 0f);
-            sign.transform.localScale = new Vector3(2.4f, 1.15f, 0.9f);
+            sign.transform.localPosition = new Vector3(0f, 2.25f, 0f);
+            sign.transform.localScale = new Vector3(2.5f, 1.15f, 0.9f);
             sign.GetComponent<Renderer>().sharedMaterial = _signMat;
 
             var neonTop = GameObject.CreatePrimitive(PrimitiveType.Cube);
             neonTop.name = "NeonTop";
             neonTop.transform.SetParent(sign.transform);
-            neonTop.transform.localPosition = new Vector3(0f, 0.32f, -0.52f);
-            neonTop.transform.localScale = new Vector3(0.88f, 0.16f, 0.08f);
+            neonTop.transform.localPosition = new Vector3(0f, 0.34f, -0.52f);
+            neonTop.transform.localScale = new Vector3(0.90f, 0.16f, 0.08f);
             DestroyImmediate(neonTop.GetComponent<Collider>());
             neonTop.GetComponent<Renderer>().sharedMaterial = _cyanMat;
 
             var neonBot = GameObject.CreatePrimitive(PrimitiveType.Cube);
             neonBot.name = "NeonBot";
             neonBot.transform.SetParent(sign.transform);
-            neonBot.transform.localPosition = new Vector3(0f, -0.32f, -0.52f);
-            neonBot.transform.localScale = new Vector3(0.92f, 0.18f, 0.08f);
+            neonBot.transform.localPosition = new Vector3(0f, -0.34f, -0.52f);
+            neonBot.transform.localScale = new Vector3(0.94f, 0.18f, 0.08f);
             DestroyImmediate(neonBot.GetComponent<Collider>());
             neonBot.GetComponent<Renderer>().sharedMaterial = _magentaMat;
 
-            // Background support post
-            var post = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            post.name = "SignSupportPost";
-            post.transform.SetParent(root.transform);
-            post.transform.localPosition = new Vector3(0f, 1.6f, 1.1f);
-            post.transform.localScale = new Vector3(0.25f, 3.2f, 0.25f);
-            DestroyImmediate(post.GetComponent<Collider>());
-            post.GetComponent<Renderer>().sharedMaterial = _speakerMat;
+            // Dual gantry support columns behind play lane
+            for (int s = -1; s <= 1; s += 2)
+            {
+                var post = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                post.name = "GantryPost";
+                post.transform.SetParent(root.transform);
+                post.transform.localPosition = new Vector3(s * 0.95f, 1.45f, 0.95f);
+                post.transform.localScale = new Vector3(0.22f, 2.9f, 0.22f);
+                DestroyImmediate(post.GetComponent<Collider>());
+                post.GetComponent<Renderer>().sharedMaterial = _speakerMat;
+            }
 
-            var trigger = AttachTrigger(root, ParkourMoveType.SlideSign, beat, 1.0f, 0f, Palette.MagentaHot);
+            var trigger = AttachTrigger(root, ParkourMoveType.SlideSign, beat, 1.0f, 0f, groundY, Palette.MagentaHot);
             _spawnedObstacles.Add(trigger);
 
-            SpawnDiamond(parent, new Vector3(x, 0.55f, 0f));
+            SpawnDiamond(parent, new Vector3(x, groundY + 0.55f, 0f));
         }
 
-        void SpawnWallKick(Transform parent, float beat)
+        void SpawnWallKick(Transform parent, float beat, float startY, float landY)
         {
             float x = beat * unitsPerBeat;
             var root = new GameObject($"BillboardWallKick_{beat}");
             root.transform.SetParent(parent);
-            root.transform.position = new Vector3(x, 0f, 0f);
+            root.transform.position = new Vector3(x, startY, 0f);
 
             var pole = GameObject.CreatePrimitive(PrimitiveType.Cube);
             pole.name = "AngledTruss";
             pole.transform.SetParent(root.transform);
-            pole.transform.localPosition = new Vector3(0.25f, 1.45f, 0f);
-            pole.transform.localRotation = Quaternion.Euler(0f, 0f, -14f);
-            pole.transform.localScale = new Vector3(0.34f, 3.1f, 0.9f);
+            pole.transform.localPosition = new Vector3(0.25f, 1.5f, 0f);
+            pole.transform.localRotation = Quaternion.Euler(0f, 0f, -15f);
+            pole.transform.localScale = new Vector3(0.36f, 3.2f, 0.9f);
             pole.GetComponent<Renderer>().sharedMaterial = _speakerMat;
 
             var targetPad = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -427,15 +650,15 @@ namespace GigDash.Gameplay
             targetPad.transform.SetParent(pole.transform);
             targetPad.transform.localPosition = new Vector3(-0.55f, 0.05f, 0f);
             targetPad.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
-            targetPad.transform.localScale = new Vector3(0.55f, 0.14f, 0.55f);
+            targetPad.transform.localScale = new Vector3(0.60f, 0.16f, 0.60f);
             DestroyImmediate(targetPad.GetComponent<Collider>());
             targetPad.GetComponent<Renderer>().sharedMaterial = _goldMat;
 
             var board = GameObject.CreatePrimitive(PrimitiveType.Cube);
             board.name = "BillboardPanel";
             board.transform.SetParent(root.transform);
-            board.transform.localPosition = new Vector3(0.8f, 3.25f, 0.2f);
-            board.transform.localScale = new Vector3(2.0f, 1.3f, 0.35f);
+            board.transform.localPosition = new Vector3(0.85f, 3.35f, 0.2f);
+            board.transform.localScale = new Vector3(2.1f, 1.35f, 0.35f);
             board.GetComponent<Renderer>().sharedMaterial = _goldMat;
 
             var posterAccent = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -446,41 +669,42 @@ namespace GigDash.Gameplay
             DestroyImmediate(posterAccent.GetComponent<Collider>());
             posterAccent.GetComponent<Renderer>().sharedMaterial = _magentaMat;
 
-            var trigger = AttachTrigger(root, ParkourMoveType.WallKick, beat, 1.6f, 2.6f, Palette.AccentGold);
+            var trigger = AttachTrigger(root, ParkourMoveType.WallKick, beat, 1.6f, 2.55f, landY, Palette.AccentGold);
             _spawnedObstacles.Add(trigger);
 
-            SpawnDiamondArc(parent, beat + 0.15f, beat + 1.55f, 2.75f, 3);
+            SpawnDiamondArc(parent, beat + 0.15f, beat + 1.55f, startY, landY, 2.7f, 3);
         }
 
-        ObstacleTrigger AttachTrigger(GameObject root, ParkourMoveType moveType, float targetBeat, float arcBeats, float arcHeight, Color cueColor)
+        ObstacleTrigger AttachTrigger(GameObject root, ParkourMoveType moveType, float targetBeat, float arcBeats, float arcHeight, float landY, Color cueColor)
         {
             var trig = root.AddComponent<ObstacleTrigger>();
             trig.moveType = moveType;
             trig.targetBeat = targetBeat;
             trig.arcDurationBeats = arcBeats;
             trig.arcHeight = arcHeight;
+            trig.landingGroundY = landY;
 
             var marker = GameObject.CreatePrimitive(PrimitiveType.Cube);
             marker.name = "BeatCueMarker";
             marker.transform.SetParent(root.transform);
-            marker.transform.localPosition = new Vector3(0f, 0.05f, -0.75f);
-            marker.transform.localScale = new Vector3(1.1f, 0.1f, 0.85f);
+            marker.transform.localPosition = new Vector3(0f, 0.06f, -0.75f);
+            marker.transform.localScale = new Vector3(1.1f, 0.12f, 0.85f);
             DestroyImmediate(marker.GetComponent<Collider>());
             var rend = marker.GetComponent<Renderer>();
-            rend.sharedMaterial = MakeToonMat("CueMat", Shader.Find("GigDash/ScottPilgrimToon"), cueColor, 1.5f, cueColor * 0.35f);
+            rend.sharedMaterial = MakeToonMat("CueMat", Shader.Find("GigDash/ScottPilgrimToon"), cueColor, 1.5f, cueColor * 0.4f);
 
             trig.beatMarkerRenderer = rend;
             trig.beatRingTransform = marker.transform;
             return trig;
         }
 
-        void SpawnDiamondArc(Transform parent, float startBeat, float endBeat, float peakHeight, int count)
+        void SpawnDiamondArc(Transform parent, float startBeat, float endBeat, float startY, float endY, float peakHeight, int count)
         {
             for (int i = 0; i < count; i++)
             {
                 float t = (i + 1f) / (count + 1f);
                 float b = Mathf.Lerp(startBeat, endBeat, t);
-                float y = 4f * peakHeight * t * (1f - t) + 0.55f;
+                float y = Mathf.Lerp(startY, endY, t) + 4f * peakHeight * t * (1f - t) + 0.55f;
                 SpawnDiamond(parent, new Vector3(b * unitsPerBeat, y, 0f));
             }
         }
@@ -502,19 +726,19 @@ namespace GigDash.Gameplay
             gem.AddComponent<BeatDiamond>();
         }
 
-        void BuildDjFinishBooth(Transform parent, float beat)
+        void BuildDjFinishBooth(Transform parent, float beat, float groundY)
         {
             float x = beat * unitsPerBeat;
             var booth = new GameObject("DJBoothFinish");
             booth.transform.SetParent(parent);
-            booth.transform.position = new Vector3(x, 0f, 0f);
+            booth.transform.position = new Vector3(x, groundY, 0f);
 
             // Stage desk + twin decks
             var desk = GameObject.CreatePrimitive(PrimitiveType.Cube);
             desk.name = "TurntableDesk";
             desk.transform.SetParent(booth.transform);
             desk.transform.localPosition = new Vector3(0f, 0.65f, 0f);
-            desk.transform.localScale = new Vector3(3.2f, 1.3f, 2.0f);
+            desk.transform.localScale = new Vector3(3.4f, 1.3f, 2.0f);
             desk.GetComponent<Renderer>().sharedMaterial = _signMat;
 
             for (int d = -1; d <= 1; d += 2)
@@ -528,12 +752,12 @@ namespace GigDash.Gameplay
                 deck.GetComponent<Renderer>().sharedMaterial = _magentaMat;
             }
 
-            // Striped DJ Tent Canopy (magenta + cream ribs from banner)
+            // Striped DJ Tent Canopy + support poles
             var canopy = GameObject.CreatePrimitive(PrimitiveType.Cube);
             canopy.name = "TentCanopy";
             canopy.transform.SetParent(booth.transform);
-            canopy.transform.localPosition = new Vector3(0.4f, 3.65f, 0.4f);
-            canopy.transform.localScale = new Vector3(5.2f, 0.7f, 3.0f);
+            canopy.transform.localPosition = new Vector3(0.4f, 3.7f, 0.4f);
+            canopy.transform.localScale = new Vector3(5.6f, 0.75f, 3.2f);
             DestroyImmediate(canopy.GetComponent<Collider>());
             canopy.GetComponent<Renderer>().sharedMaterial = _magentaMat;
 
@@ -546,26 +770,46 @@ namespace GigDash.Gameplay
                 stripe.transform.localScale = new Vector3(0.22f, 1.02f, 0.05f);
                 DestroyImmediate(stripe.GetComponent<Collider>());
                 stripe.GetComponent<Renderer>().sharedMaterial = _creamMat;
+
+                var tentPole = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                tentPole.name = "TentPole";
+                tentPole.transform.SetParent(booth.transform);
+                tentPole.transform.localPosition = new Vector3(0.4f + s * 2.5f, 1.85f, 1.3f);
+                tentPole.transform.localScale = new Vector3(0.18f, 3.7f, 0.18f);
+                DestroyImmediate(tentPole.GetComponent<Collider>());
+                tentPole.GetComponent<Renderer>().sharedMaterial = _signMat;
             }
 
-            // Bouncing Equalizer Columns on the DJ stage
-            for (int eq = 0; eq < 5; eq++)
+            // Bouncing Equalizer Columns + Cheering Crowd Silhouettes
+            for (int eq = 0; eq < 7; eq++)
             {
                 var bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 bar.name = $"EQBar_{eq}";
                 bar.transform.SetParent(booth.transform);
-                bar.transform.localPosition = new Vector3(-1.0f + eq * 0.5f, 1.9f + (eq % 2) * 0.25f, 1.1f);
-                bar.transform.localScale = new Vector3(0.32f, 1.2f + (eq % 3) * 0.4f, 0.2f);
+                bar.transform.localPosition = new Vector3(-1.4f + eq * 0.46f, 1.9f + (eq % 2) * 0.25f, 1.2f);
+                bar.transform.localScale = new Vector3(0.30f, 1.2f + (eq % 3) * 0.4f, 0.2f);
                 DestroyImmediate(bar.GetComponent<Collider>());
                 bar.GetComponent<Renderer>().sharedMaterial = (eq % 2 == 0) ? _cyanMat : _goldMat;
                 bar.AddComponent<BeatSpeakerPulse>();
+            }
+
+            for (int f = 0; f < 6; f++)
+            {
+                var fan = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                fan.name = $"CrowdFan_{f}";
+                fan.transform.SetParent(booth.transform);
+                fan.transform.localPosition = new Vector3(-2.6f + f * 1.05f, 0.65f, 1.6f);
+                fan.transform.localScale = new Vector3(0.45f, 0.65f, 0.45f);
+                DestroyImmediate(fan.GetComponent<Collider>());
+                fan.GetComponent<Renderer>().sharedMaterial = _skylineFarMat;
+                fan.AddComponent<BeatSpeakerPulse>();
             }
 
             // Pirate Radio Tower & pulsing beacon
             var tower = GameObject.CreatePrimitive(PrimitiveType.Cube);
             tower.name = "PirateRadioTower";
             tower.transform.SetParent(booth.transform);
-            tower.transform.localPosition = new Vector3(2.8f, 3.3f, 1.5f);
+            tower.transform.localPosition = new Vector3(3.1f, 3.3f, 1.6f);
             tower.transform.localScale = new Vector3(0.48f, 6.6f, 0.48f);
             DestroyImmediate(tower.GetComponent<Collider>());
             tower.GetComponent<Renderer>().sharedMaterial = _speakerMat;
@@ -590,16 +834,16 @@ namespace GigDash.Gameplay
             var finishTrig = booth.AddComponent<BoxCollider>();
             finishTrig.isTrigger = true;
             finishTrig.center = new Vector3(0f, 1.5f, 0f);
-            finishTrig.size = new Vector3(2.4f, 4.0f, 2.5f);
+            finishTrig.size = new Vector3(2.6f, 4.0f, 2.5f);
             booth.AddComponent<DJFinishTrigger>();
         }
 
         public void UpdateParallax(float cameraX)
         {
             if (_farParallax != null)
-                _farParallax.position = new Vector3(cameraX * 0.80f, 0f, 0f);
+                _farParallax.position = new Vector3(cameraX * 0.78f, 0f, 0f);
             if (_midParallax != null)
-                _midParallax.position = new Vector3(cameraX * 0.52f, 0f, 0f);
+                _midParallax.position = new Vector3(cameraX * 0.50f, 0f, 0f);
         }
     }
 

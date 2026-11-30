@@ -87,9 +87,9 @@ namespace GigDash.Core
 
             if (courseGenerator != null && courier != null)
             {
-                var obs = courseGenerator.BuildCourse();
+                var (obs, rooftops) = courseGenerator.BuildCourse();
                 courier.unitsPerBeat = courseGenerator.unitsPerBeat;
-                courier.RegisterCourse(obs);
+                courier.RegisterCourse(obs, rooftops);
                 courier.ResetToStart();
             }
 

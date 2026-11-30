@@ -12,9 +12,16 @@ namespace GigDash.Gameplay
 {
     public enum TimingJudgment { Perfect, Good, Miss }
 
+    public struct RooftopSpan
+    {
+        public float startBeat;
+        public float endBeat;
+        public float topY;
+    }
+
     /// <summary>
-    /// One-button beat-locked parkour controller driving Courier's Humanoid Animator,
-    /// alternating combo tricks, speed trails, and comic impact feel.
+    /// One-button beat-locked parkour controller with multi-elevation rooftop support,
+    /// alternating combo animations, speed trail, and comic impact feel.
     /// </summary>
     public class CourierController : MonoBehaviour
     {
@@ -30,14 +37,20 @@ namespace GigDash.Gameplay
         public CinemachineImpulseSource impulseSource;
 
         readonly List<ObstacleTrigger> _obstacles = new();
+        readonly List<RooftopSpan> _rooftops = new();
+
         int _nextObstacleIndex;
         float _bufferTimer;
         float _arcStartBeat;
         float _arcEndBeat;
+        float _arcStartY;
+        float _arcEndY;
         float _arcHeight;
         bool _inArc;
         bool _inStumble;
         float _stumbleTimer;
+        float _currentY;
+        float _verticalVel;
         int _trickCycle;
         int _lastFootstepBeat = -1;
         Vector3 _baseVisualScale = Vector3.one;
@@ -114,17 +127,35 @@ namespace GigDash.Gameplay
             _speedTrail.emitting = false;
         }
 
-        public void RegisterCourse(List<ObstacleTrigger> obstacles)
+        public void RegisterCourse(List<ObstacleTrigger> obstacles, List<RooftopSpan> rooftops)
         {
             _obstacles.Clear();
             if (obstacles != null) _obstacles.AddRange(obstacles);
             _obstacles.Sort((a, b) => a.targetBeat.CompareTo(b.targetBeat));
+
+            _rooftops.Clear();
+            if (rooftops != null) _rooftops.AddRange(rooftops);
+
             _nextObstacleIndex = 0;
+        }
+
+        public float GetGroundYAtBeat(float beat)
+        {
+            for (int i = 0; i < _rooftops.Count; i++)
+            {
+                if (beat >= _rooftops[i].startBeat - 0.15f && beat <= _rooftops[i].endBeat + 0.15f)
+                    return _rooftops[i].topY;
+            }
+            return -6f;
         }
 
         public void ResetToStart()
         {
-            transform.position = Vector3.zero;
+            float startY = GetGroundYAtBeat(0f);
+            if (startY < -5f) startY = 0f;
+            _currentY = startY;
+            _verticalVel = 0f;
+            transform.position = new Vector3(0f, _currentY, 0f);
             _nextObstacleIndex = 0;
             _bufferTimer = 0f;
             _inArc = false;
@@ -176,15 +207,13 @@ namespace GigDash.Gameplay
 
             float beat = BeatConductor.Instance.CurrentBeat;
             float x = Mathf.Max(0f, beat * unitsPerBeat);
-            float y = 0f;
 
             if (_inArc)
             {
                 float span = Mathf.Max(0.25f, _arcEndBeat - _arcStartBeat);
                 float t = Mathf.Clamp01((beat - _arcStartBeat) / span);
-                y = 4f * _arcHeight * t * (1f - t);
+                _currentY = Mathf.Lerp(_arcStartY, _arcEndY, t) + 4f * _arcHeight * t * (1f - t);
 
-                // Subtle forward lean on jump arc
                 if (modelVisual != null)
                 {
                     float pitch = Mathf.Lerp(-10f, 14f, t);
@@ -194,26 +223,54 @@ namespace GigDash.Gameplay
                 if (t >= 1f)
                 {
                     _inArc = false;
-                    y = 0f;
+                    float landGround = GetGroundYAtBeat(beat);
+                    _currentY = landGround > -5f ? landGround : _arcEndY;
+                    _verticalVel = 0f;
                     if (modelVisual != null) modelVisual.localRotation = Quaternion.Euler(0f, 90f, 0f);
                     OnLanded();
                 }
             }
             else
             {
+                float groundY = GetGroundYAtBeat(beat);
+                if (_currentY > groundY + 0.05f)
+                {
+                    // Smooth gravity drop between rooftop elevations
+                    _verticalVel -= 26f * Time.deltaTime;
+                    _currentY += _verticalVel * Time.deltaTime;
+                    if (_currentY <= groundY && groundY > -5f)
+                    {
+                        _currentY = groundY;
+                        _verticalVel = 0f;
+                        OnLanded();
+                    }
+                    else if (_currentY < -3.2f)
+                    {
+                        // Rescue climb back onto upcoming rooftop after chasm fall
+                        float nextGround = GetGroundYAtBeat(beat + 2.5f);
+                        _currentY = nextGround > -5f ? nextGround : 0f;
+                        _verticalVel = 0f;
+                    }
+                }
+                else if (groundY > -5f)
+                {
+                    _currentY = groundY;
+                    _verticalVel = 0f;
+                }
+
                 int wholeBeat = Mathf.FloorToInt(beat);
                 if (wholeBeat > _lastFootstepBeat && wholeBeat >= 0)
                 {
                     _lastFootstepBeat = wholeBeat;
                     if (wholeBeat % 2 == 0)
-                        ComicVfxPool.Instance?.EmitDust(transform.position);
+                        ComicVfxPool.Instance?.EmitDust(new Vector3(x, _currentY, 0f));
                 }
             }
 
             if (_speedTrail != null)
                 _speedTrail.emitting = _inArc || GameManager.Instance.Combo >= 3;
 
-            transform.position = new Vector3(x, y, 0f);
+            transform.position = new Vector3(x, _currentY, 0f);
             ComicVfxPool.Instance?.FollowX(x);
 
             if (_bufferTimer > 0f)
@@ -271,7 +328,9 @@ namespace GigDash.Gameplay
 
             if (!_inArc && !_inStumble)
             {
-                StartArc(beat, beat + 1.0f, 1.35f);
+                float landY = GetGroundYAtBeat(beat + 1.0f);
+                if (landY < -5f) landY = _currentY;
+                StartArc(beat, beat + 1.0f, _currentY, landY, 1.35f);
                 TriggerAnim(HashLeap);
                 BeatConductor.Instance.PlaySFX(SynthAudioBank.GoodHit, 1.05f, 0.65f);
                 ComicVfxPool.Instance?.EmitDust(transform.position);
@@ -289,10 +348,13 @@ namespace GigDash.Gameplay
             bool perfect = judgment == TimingJudgment.Perfect;
             bool alt = (_trickCycle % 2) == 0;
 
+            float endBeat = beat + obs.arcDurationBeats;
+            float landY = obs.landingGroundY;
+
             switch (obs.moveType)
             {
                 case ParkourMoveType.VaultSpeaker:
-                    StartArc(beat, beat + obs.arcDurationBeats, obs.arcHeight);
+                    StartArc(beat, endBeat, _currentY, landY, obs.arcHeight);
                     TriggerAnim(perfect ? (alt ? HashVaultDive : HashVaultPerfect) : HashVault);
                     if (perfect)
                     {
@@ -306,7 +368,7 @@ namespace GigDash.Gameplay
                     break;
 
                 case ParkourMoveType.LeapGap:
-                    StartArc(beat, beat + obs.arcDurationBeats, obs.arcHeight);
+                    StartArc(beat, endBeat, _currentY, landY, obs.arcHeight);
                     TriggerAnim(perfect ? (alt ? HashLeapGainer : HashLeapPerfect) : HashLeap);
                     ComicVfxPool.Instance?.EmitDust(transform.position);
                     if (perfect) ComicVfxPool.Instance?.EmitSpeedLines(transform.position + Vector3.up * 1.0f);
@@ -321,7 +383,7 @@ namespace GigDash.Gameplay
                     break;
 
                 case ParkourMoveType.WallKick:
-                    StartArc(beat, beat + obs.arcDurationBeats, obs.arcHeight);
+                    StartArc(beat, endBeat, _currentY, landY, obs.arcHeight);
                     TriggerAnim(perfect ? (alt ? HashWallTicTac : HashWallKickPerfect) : HashWallKick);
                     ComicVfxPool.Instance?.EmitStarburst(obs.transform.position + Vector3.up * 1.3f);
                     if (perfect) TriggerHitStop(0.055f);
@@ -356,7 +418,7 @@ namespace GigDash.Gameplay
                 {
                     obs.MarkResolved(false);
                     _nextObstacleIndex++;
-                    TriggerStumble();
+                    TriggerStumble(obs);
                 }
                 else
                 {
@@ -365,11 +427,13 @@ namespace GigDash.Gameplay
             }
         }
 
-        void TriggerStumble()
+        void TriggerStumble(ObstacleTrigger missedObs)
         {
             _inArc = false;
             _inStumble = true;
             _stumbleTimer = 0.55f;
+            if (missedObs != null && missedObs.landingGroundY > _currentY)
+                _currentY = missedObs.landingGroundY;
             if (modelVisual != null) modelVisual.localRotation = Quaternion.Euler(0f, 90f, 0f);
             TriggerAnim(HashStumble);
             BeatConductor.Instance?.TriggerStumbleDip();
@@ -379,11 +443,13 @@ namespace GigDash.Gameplay
             GameManager.Instance?.RegisterMoveResult(TimingJudgment.Miss, ParkourMoveType.VaultSpeaker, transform.position + Vector3.up * 2.0f);
         }
 
-        void StartArc(float startBeat, float endBeat, float height)
+        void StartArc(float startBeat, float endBeat, float startY, float endY, float height)
         {
             _inArc = true;
             _arcStartBeat = startBeat;
             _arcEndBeat = endBeat;
+            _arcStartY = startY;
+            _arcEndY = endY;
             _arcHeight = height;
         }
 

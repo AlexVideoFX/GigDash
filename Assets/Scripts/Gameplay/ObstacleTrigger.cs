@@ -13,7 +13,7 @@ namespace GigDash.Gameplay
     }
 
     /// <summary>
-    /// Beat-aligned parkour obstacle trigger with pulsing ground/air beat marker.
+    /// Beat-aligned parkour obstacle trigger supporting multi-elevation rooftop landings.
     /// </summary>
     public class ObstacleTrigger : MonoBehaviour
     {
@@ -21,6 +21,7 @@ namespace GigDash.Gameplay
         public float targetBeat;
         public float arcDurationBeats = 1.4f;
         public float arcHeight = 2.0f;
+        public float landingGroundY = 0f;
 
         [Header("Visual Cue")]
         public Renderer beatMarkerRenderer;
@@ -55,13 +56,12 @@ namespace GigDash.Gameplay
             if (Resolved || beatRingTransform == null || BeatConductor.Instance == null) return;
 
             float beatDelta = targetBeat - BeatConductor.Instance.CurrentBeat;
-            if (beatDelta > 4f || beatDelta < -1f) return;
+            if (beatDelta > 4.5f || beatDelta < -1f) return;
 
-            // Converge ring cleanly onto target beat
             float proximity = 1f - Mathf.Clamp01(Mathf.Abs(beatDelta) / 2.5f);
-            float scale = Mathf.Lerp(1.65f, 0.85f, proximity);
+            float scale = Mathf.Lerp(1.55f, 0.85f, proximity);
             float pulse = 1f + Mathf.Sin(BeatConductor.Instance.BeatPhase01 * Mathf.PI * 2f) * 0.08f;
-            beatRingTransform.localScale = new Vector3(scale * pulse, 0.1f, scale * pulse);
+            beatRingTransform.localScale = new Vector3(scale * pulse, 0.08f, scale * pulse);
 
             if (beatMarkerRenderer != null)
             {
