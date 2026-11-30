@@ -1,0 +1,462 @@
+using System.Collections;
+using GigDash.Audio;
+using GigDash.Core;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace GigDash.UI
+{
+    /// <summary>
+    /// Palette-styled ScreenSpaceCamera shell (Title, Playing HUD, Pause + Audio Sliders, End Milestone, Comic Popups).
+    /// </summary>
+    public class GameShellUI : MonoBehaviour
+    {
+        Canvas _canvas;
+        Sprite _whiteSprite;
+
+        GameObject _titleGroup;
+        TextMeshProUGUI _titlePromptText;
+
+        GameObject _hudGroup;
+        TextMeshProUGUI _scoreText;
+        TextMeshProUGUI _comboText;
+        TextMeshProUGUI _heartsText;
+        Image _progressFill;
+        RectTransform _beatPulseBar;
+
+        GameObject _pauseGroup;
+        Slider _musicSlider;
+        Slider _sfxSlider;
+
+        GameObject _endGroup;
+        TextMeshProUGUI _endTitleText;
+        TextMeshProUGUI _endStatsText;
+        RectTransform _endBannerRect;
+
+        Image _flashOverlay;
+        Transform _popupContainer;
+
+        void Awake()
+        {
+            EnsureEventSystem();
+            _whiteSprite = CreateSolidSprite();
+            BuildCanvas();
+        }
+
+        void OnEnable()
+        {
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.StateChanged += OnStateChanged;
+                GameManager.Instance.StatsChanged += RefreshStats;
+            }
+        }
+
+        void Start()
+        {
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.StateChanged -= OnStateChanged;
+                GameManager.Instance.StateChanged += OnStateChanged;
+                GameManager.Instance.StatsChanged -= RefreshStats;
+                GameManager.Instance.StatsChanged += RefreshStats;
+                OnStateChanged(GameManager.Instance.State);
+                RefreshStats();
+            }
+        }
+
+        void OnDisable()
+        {
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.StateChanged -= OnStateChanged;
+                GameManager.Instance.StatsChanged -= RefreshStats;
+            }
+        }
+
+        void EnsureEventSystem()
+        {
+            if (FindAnyObjectByType<EventSystem>() != null) return;
+            var es = new GameObject("EventSystem");
+            es.AddComponent<EventSystem>();
+            es.AddComponent<InputSystemUIInputModule>();
+        }
+
+        static Sprite CreateSolidSprite()
+        {
+            var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            var cols = new[] { Color.white, Color.white, Color.white, Color.white };
+            tex.SetPixels(cols);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, 2, 2), new Vector2(0.5f, 0.5f), 2f);
+        }
+
+        void BuildCanvas()
+        {
+            var go = new GameObject("GameShellCanvas");
+            go.transform.SetParent(transform);
+            _canvas = go.AddComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            _canvas.worldCamera = Camera.main;
+            _canvas.planeDistance = 5f;
+            _canvas.sortingOrder = 50;
+
+            var scaler = go.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280f, 720f);
+            scaler.matchWidthOrHeight = 0.5f;
+            go.AddComponent<GraphicRaycaster>();
+
+            _popupContainer = CreatePanel(go.transform, "ComicPopups", Color.clear).transform;
+            StretchFull(_popupContainer.GetComponent<RectTransform>());
+
+            BuildTitlePanel(go.transform);
+            BuildHudPanel(go.transform);
+            BuildPausePanel(go.transform);
+            BuildEndPanel(go.transform);
+
+            var flashGo = CreatePanel(go.transform, "MilestoneFlash", Palette.AccentGold);
+            _flashOverlay = flashGo.GetComponent<Image>();
+            _flashOverlay.raycastTarget = false;
+            var fc = Palette.AccentGold;
+            fc.a = 0f;
+            _flashOverlay.color = fc;
+            StretchFull(flashGo.GetComponent<RectTransform>());
+        }
+
+        void BuildTitlePanel(Transform root)
+        {
+            _titleGroup = CreatePanel(root, "TitleScreen", WithAlpha(Palette.NightIndigo, 0.42f));
+            StretchFull(_titleGroup.GetComponent<RectTransform>());
+
+            var title = CreateText(_titleGroup.transform, "TitleLogo", "gigDash", 96, Palette.CreamText, FontStyles.Bold | FontStyles.Italic);
+            PlaceNormalized(title.rectTransform, new Vector2(0.5f, 0.62f), new Vector2(700f, 130f));
+
+            var sub = CreateText(_titleGroup.transform, "TitleSub", "DELIVER THE VINYL TO THE DJ", 26, Palette.MagentaHot, FontStyles.Bold);
+            PlaceNormalized(sub.rectTransform, new Vector2(0.5f, 0.47f), new Vector2(700f, 45f));
+
+            _titlePromptText = CreateText(_titleGroup.transform, "TitlePrompt", "PRESS SPACE OR CLICK TO RUN", 24, Palette.CyanBeat, FontStyles.Bold);
+            PlaceNormalized(_titlePromptText.rectTransform, new Vector2(0.5f, 0.25f), new Vector2(650f, 45f));
+
+            var startBtn = CreateButton(_titleGroup.transform, "StartButton", "DROP THE NEEDLE", Palette.AccentGold, Palette.InkOutline, () =>
+            {
+                BeatConductor.Instance?.PlayUiClick();
+                GameManager.Instance?.StartRun();
+            });
+            PlaceNormalized(startBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0.14f), new Vector2(280f, 52f));
+        }
+
+        void BuildHudPanel(Transform root)
+        {
+            _hudGroup = CreatePanel(root, "PlayingHUD", Color.clear);
+            StretchFull(_hudGroup.GetComponent<RectTransform>());
+
+            var topBar = CreatePanel(_hudGroup.transform, "HudTopScrim", WithAlpha(Palette.InkOutline, 0.72f));
+            var topRect = topBar.GetComponent<RectTransform>();
+            topRect.anchorMin = new Vector2(0f, 1f);
+            topRect.anchorMax = new Vector2(1f, 1f);
+            topRect.pivot = new Vector2(0.5f, 1f);
+            topRect.sizeDelta = new Vector2(0f, 68f);
+            topRect.anchoredPosition = Vector2.zero;
+
+            var goal = CreateText(topBar.transform, "GoalText", "DELIVER VINYL", 20, Palette.CreamText, FontStyles.Bold);
+            goal.alignment = TextAlignmentOptions.Left;
+            PlaceAnchor(goal.rectTransform, new Vector2(0f, 0.5f), new Vector2(20f, 12f), new Vector2(240f, 28f));
+
+            _heartsText = CreateText(topBar.transform, "HeartsText", "VINYL: ● ● ●", 20, Palette.MagentaHot, FontStyles.Bold);
+            _heartsText.alignment = TextAlignmentOptions.Left;
+            PlaceAnchor(_heartsText.rectTransform, new Vector2(0f, 0.5f), new Vector2(20f, -14f), new Vector2(240f, 28f));
+
+            // Progress bar to DJ Booth
+            var barBg = CreatePanel(topBar.transform, "ProgressBg", Palette.SkyTwilight);
+            PlaceNormalized(barBg.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(360f, 18f));
+            var barFillObj = CreatePanel(barBg.transform, "ProgressFill", Palette.CyanBeat);
+            _progressFill = barFillObj.GetComponent<Image>();
+            _progressFill.type = Image.Type.Filled;
+            _progressFill.fillMethod = Image.FillMethod.Horizontal;
+            _progressFill.fillAmount = 0f;
+            StretchFull(barFillObj.GetComponent<RectTransform>());
+
+            _scoreText = CreateText(topBar.transform, "ScoreText", "SCORE: 0", 24, Palette.AccentGold, FontStyles.Bold);
+            _scoreText.alignment = TextAlignmentOptions.Right;
+            PlaceAnchor(_scoreText.rectTransform, new Vector2(1f, 0.5f), new Vector2(-130f, 10f), new Vector2(260f, 32f));
+
+            _comboText = CreateText(topBar.transform, "ComboText", "1x FLOW", 18, Palette.CyanBeat, FontStyles.Bold);
+            _comboText.alignment = TextAlignmentOptions.Right;
+            PlaceAnchor(_comboText.rectTransform, new Vector2(1f, 0.5f), new Vector2(-130f, -14f), new Vector2(260f, 26f));
+
+            var pauseBtn = CreateButton(topBar.transform, "PauseBtn", "||", Palette.PropSteel, Palette.CreamText, () =>
+            {
+                BeatConductor.Instance?.PlayUiClick();
+                GameManager.Instance?.TogglePause();
+            });
+            PlaceAnchor(pauseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(-46f, 0f), new Vector2(54f, 40f));
+
+            // Bottom Beat Pulse Strip
+            var beatStrip = CreatePanel(_hudGroup.transform, "BeatPulseStrip", Palette.MagentaHot);
+            _beatPulseBar = beatStrip.GetComponent<RectTransform>();
+            PlaceNormalized(_beatPulseBar, new Vector2(0.5f, 0.05f), new Vector2(240f, 10f));
+        }
+
+        void BuildPausePanel(Transform root)
+        {
+            _pauseGroup = CreatePanel(root, "PauseOverlay", WithAlpha(Palette.InkOutline, 0.85f));
+            StretchFull(_pauseGroup.GetComponent<RectTransform>());
+
+            var card = CreatePanel(_pauseGroup.transform, "PauseCard", Palette.SkyTwilight);
+            PlaceNormalized(card.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(440f, 360f));
+
+            var header = CreateText(card.transform, "PauseHeader", "PAUSED", 42, Palette.AccentGold, FontStyles.Bold);
+            PlaceNormalized(header.rectTransform, new Vector2(0.5f, 0.85f), new Vector2(360f, 54f));
+
+            var musicLabel = CreateText(card.transform, "MusicLabel", "MUSIC VOLUME", 18, Palette.CreamText, FontStyles.Bold);
+            PlaceNormalized(musicLabel.rectTransform, new Vector2(0.5f, 0.67f), new Vector2(320f, 26f));
+            _musicSlider = CreateSlider(card.transform, "MusicSlider", BeatConductor.Instance ? BeatConductor.Instance.MusicVolume : 0.8f, val =>
+            {
+                if (BeatConductor.Instance != null) BeatConductor.Instance.MusicVolume = val;
+            });
+            PlaceNormalized(_musicSlider.GetComponent<RectTransform>(), new Vector2(0.5f, 0.59f), new Vector2(300f, 24f));
+
+            var sfxLabel = CreateText(card.transform, "SfxLabel", "SFX VOLUME", 18, Palette.CreamText, FontStyles.Bold);
+            PlaceNormalized(sfxLabel.rectTransform, new Vector2(0.5f, 0.48f), new Vector2(320f, 26f));
+            _sfxSlider = CreateSlider(card.transform, "SfxSlider", BeatConductor.Instance ? BeatConductor.Instance.SFXVolume : 0.9f, val =>
+            {
+                if (BeatConductor.Instance != null) BeatConductor.Instance.SFXVolume = val;
+            });
+            PlaceNormalized(_sfxSlider.GetComponent<RectTransform>(), new Vector2(0.5f, 0.40f), new Vector2(300f, 24f));
+
+            var resumeBtn = CreateButton(card.transform, "ResumeBtn", "RESUME", Palette.CyanBeat, Palette.InkOutline, () =>
+            {
+                BeatConductor.Instance?.PlayUiClick();
+                GameManager.Instance?.TogglePause();
+            });
+            PlaceNormalized(resumeBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0.24f), new Vector2(240f, 44f));
+
+            var restartBtn = CreateButton(card.transform, "RestartBtn", "RESTART", Palette.AccentGold, Palette.InkOutline, () =>
+            {
+                BeatConductor.Instance?.PlayUiClick();
+                GameManager.Instance?.RestartRun();
+            });
+            PlaceNormalized(restartBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0.10f), new Vector2(240f, 44f));
+        }
+
+        void BuildEndPanel(Transform root)
+        {
+            _endGroup = CreatePanel(root, "EndOverlay", WithAlpha(Palette.InkOutline, 0.82f));
+            StretchFull(_endGroup.GetComponent<RectTransform>());
+
+            var card = CreatePanel(_endGroup.transform, "EndCard", Palette.SkyTwilight);
+            _endBannerRect = card.GetComponent<RectTransform>();
+            PlaceNormalized(_endBannerRect, new Vector2(0.5f, 0.5f), new Vector2(540f, 360f));
+
+            _endTitleText = CreateText(card.transform, "EndTitle", "SET SAVED!", 48, Palette.AccentGold, FontStyles.Bold | FontStyles.Italic);
+            PlaceNormalized(_endTitleText.rectTransform, new Vector2(0.5f, 0.80f), new Vector2(480f, 70f));
+
+            _endStatsText = CreateText(card.transform, "EndStats", "", 22, Palette.CreamText, FontStyles.Normal);
+            PlaceNormalized(_endStatsText.rectTransform, new Vector2(0.5f, 0.48f), new Vector2(460f, 130f));
+
+            var replayBtn = CreateButton(card.transform, "ReplayBtn", "RUN IT BACK (R)", Palette.CyanBeat, Palette.InkOutline, () =>
+            {
+                BeatConductor.Instance?.PlayUiClick();
+                GameManager.Instance?.RestartRun();
+            });
+            PlaceNormalized(replayBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0.16f), new Vector2(280f, 52f));
+        }
+
+        void OnStateChanged(GameState state)
+        {
+            _titleGroup.SetActive(state == GameState.Title);
+            _hudGroup.SetActive(state == GameState.Playing || state == GameState.Paused);
+            _pauseGroup.SetActive(state == GameState.Paused);
+            _endGroup.SetActive(state == GameState.Won || state == GameState.Lost);
+
+            if (state == GameState.Paused && BeatConductor.Instance != null)
+            {
+                _musicSlider.SetValueWithoutNotify(BeatConductor.Instance.MusicVolume);
+                _sfxSlider.SetValueWithoutNotify(BeatConductor.Instance.SFXVolume);
+            }
+            else if (state == GameState.Won || state == GameState.Lost)
+            {
+                StartCoroutine(PlayMilestoneSequence(state == GameState.Won));
+            }
+        }
+
+        void RefreshStats()
+        {
+            var gm = GameManager.Instance;
+            if (gm == null) return;
+
+            _scoreText.text = $"SCORE: {gm.Score}";
+            _comboText.text = gm.Combo > 1 ? $"{gm.Combo}x FLOW!" : "ON BEAT";
+            _heartsText.text = "VINYL: " + new string('●', gm.VinylHearts) + new string('○', Mathf.Max(0, gm.maxVinylHearts - gm.VinylHearts));
+            if (_progressFill != null) _progressFill.fillAmount = gm.Progress01;
+
+            if (gm.State == GameState.Won || gm.State == GameState.Lost)
+            {
+                _endTitleText.text = gm.State == GameState.Won ? "SET SAVED!" : "VINYL SCRATCHED!";
+                _endTitleText.color = gm.State == GameState.Won ? Palette.AccentGold : Palette.AccentRed;
+                _endStatsText.text =
+                    $"SCORE: {gm.Score}   |   MAX COMBO: {gm.MaxCombo}x\n" +
+                    $"PERFECT: {gm.PerfectCount}   GOOD: {gm.GoodCount}   MISS: {gm.MissCount}\n" +
+                    $"{gm.LiveRankDisplay}";
+            }
+        }
+
+        void Update()
+        {
+            if (_titleGroup != null && _titleGroup.activeSelf && _titlePromptText != null)
+            {
+                float alpha = Mathf.Lerp(0.5f, 1.0f, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * Mathf.PI * 2f / 1.6f));
+                var c = Palette.CyanBeat;
+                c.a = alpha;
+                _titlePromptText.color = c;
+            }
+
+            if (_hudGroup != null && _hudGroup.activeSelf && _beatPulseBar != null && BeatConductor.Instance != null)
+            {
+                float pulse = 1f + (1f - BeatConductor.Instance.BeatPhase01) * 0.25f;
+                _beatPulseBar.localScale = new Vector3(pulse, 1f, 1f);
+            }
+        }
+
+        public void SpawnComicPopup(Vector3 worldPos, string label, Color color, float scale = 1f)
+        {
+            if (_popupContainer == null || Camera.main == null) return;
+            var txt = CreateText(_popupContainer, "ComicPopup", label, 28, color, FontStyles.Bold | FontStyles.Italic);
+            txt.raycastTarget = false;
+            var rect = txt.rectTransform;
+            rect.sizeDelta = new Vector2(280f, 90f);
+            Vector2 screenPos = RectTransformUtility.WorldToScreenPoint(Camera.main, worldPos);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                _popupContainer.GetComponent<RectTransform>(), screenPos, Camera.main, out var localPt);
+            rect.anchoredPosition = localPt;
+            StartCoroutine(AnimatePopup(txt, rect, localPt, scale));
+        }
+
+        IEnumerator AnimatePopup(TextMeshProUGUI txt, RectTransform rect, Vector2 startPos, float targetScale)
+        {
+            yield return Ease.Tween(0.18f, t =>
+            {
+                rect.localScale = Vector3.one * (t * targetScale);
+            }, Ease.OutBack, unscaled: false);
+
+            Color c = txt.color;
+            yield return Ease.Tween(0.52f, t =>
+            {
+                rect.anchoredPosition = startPos + Vector2.up * (58f * t);
+                c.a = 1f - t;
+                txt.color = c;
+            }, Ease.OutCubic, unscaled: false);
+
+            Destroy(txt.gameObject);
+        }
+
+        IEnumerator PlayMilestoneSequence(bool won)
+        {
+            Color flashCol = won ? Palette.AccentGold : Palette.AccentRed;
+            yield return Ease.Tween(0.12f, t =>
+            {
+                flashCol.a = Mathf.Lerp(0.55f, 0f, t);
+                _flashOverlay.color = flashCol;
+            }, Ease.OutCubic, unscaled: true);
+
+            if (_endBannerRect != null)
+            {
+                _endBannerRect.localScale = Vector3.zero;
+                yield return Ease.Tween(0.35f, t =>
+                {
+                    _endBannerRect.localScale = Vector3.one * t;
+                }, Ease.OutBack, unscaled: true);
+            }
+        }
+
+        // --- UI Factory Helpers ---
+        GameObject CreatePanel(Transform parent, string name, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            img.sprite = _whiteSprite;
+            img.color = color;
+            return go;
+        }
+
+        TextMeshProUGUI CreateText(Transform parent, string name, string content, float fontSize, Color color, FontStyles style)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
+            go.transform.SetParent(parent, false);
+            var tmp = go.GetComponent<TextMeshProUGUI>();
+            tmp.text = content;
+            tmp.fontSize = fontSize;
+            tmp.color = color;
+            tmp.fontStyle = style;
+            tmp.alignment = TextAlignmentOptions.Center;
+            return tmp;
+        }
+
+        Button CreateButton(Transform parent, string name, string label, Color bg, Color textColor, UnityEngine.Events.UnityAction onClick)
+        {
+            var go = CreatePanel(parent, name, bg);
+            var btn = go.AddComponent<Button>();
+            btn.onClick.AddListener(onClick);
+            var txt = CreateText(go.transform, "Label", label, 22, textColor, FontStyles.Bold);
+            StretchFull(txt.rectTransform);
+            return btn;
+        }
+
+        Slider CreateSlider(Transform parent, string name, float initial, UnityEngine.Events.UnityAction<float> onChanged)
+        {
+            var root = CreatePanel(parent, name, Palette.InkOutline);
+            var slider = root.AddComponent<Slider>();
+            slider.minValue = 0f;
+            slider.maxValue = 1f;
+            slider.value = initial;
+            slider.onValueChanged.AddListener(onChanged);
+
+            var fillArea = new GameObject("Fill Area", typeof(RectTransform));
+            fillArea.transform.SetParent(root.transform, false);
+            StretchFull(fillArea.GetComponent<RectTransform>());
+
+            var fill = CreatePanel(fillArea.transform, "Fill", Palette.CyanBeat);
+            StretchFull(fill.GetComponent<RectTransform>());
+            slider.fillRect = fill.GetComponent<RectTransform>();
+
+            var handle = CreatePanel(root.transform, "Handle", Palette.AccentGold);
+            handle.GetComponent<RectTransform>().sizeDelta = new Vector2(18f, 28f);
+            slider.targetGraphic = handle.GetComponent<Image>();
+            slider.handleRect = handle.GetComponent<RectTransform>();
+            return slider;
+        }
+
+        static void StretchFull(RectTransform r)
+        {
+            r.anchorMin = Vector2.zero;
+            r.anchorMax = Vector2.one;
+            r.offsetMin = Vector2.zero;
+            r.offsetMax = Vector2.zero;
+        }
+
+        static void PlaceNormalized(RectTransform r, Vector2 anchor, Vector2 size)
+        {
+            r.anchorMin = anchor;
+            r.anchorMax = anchor;
+            r.pivot = new Vector2(0.5f, 0.5f);
+            r.sizeDelta = size;
+            r.anchoredPosition = Vector2.zero;
+        }
+
+        static void PlaceAnchor(RectTransform r, Vector2 anchor, Vector2 pos, Vector2 size)
+        {
+            r.anchorMin = anchor;
+            r.anchorMax = anchor;
+            r.pivot = anchor;
+            r.sizeDelta = size;
+            r.anchoredPosition = pos;
+        }
+
+        static Color WithAlpha(Color c, float a) { c.a = a; return c; }
+    }
+}
