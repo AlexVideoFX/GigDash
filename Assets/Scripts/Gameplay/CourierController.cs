@@ -17,6 +17,7 @@ namespace GigDash.Gameplay
         public float startBeat;
         public float endBeat;
         public float topY;
+        public int routeTier; // -1 = shared/converged, 0 = Low Alley, 1 = Mid Roof, 2 = High Skyline
     }
 
     /// <summary>
@@ -73,6 +74,7 @@ namespace GigDash.Gameplay
         static readonly int HashStumble = Animator.StringToHash("Stumble");
 
         public bool IsActionActive => _inArc;
+        public int ActiveRouteTier { get; private set; } = 1;
 
         void Awake()
         {
@@ -141,16 +143,45 @@ namespace GigDash.Gameplay
 
         public float GetGroundYAtBeat(float beat)
         {
+            float sharedMatch = -99f;
+            float anyMatch = -99f;
             for (int i = 0; i < _rooftops.Count; i++)
             {
-                if (beat >= _rooftops[i].startBeat - 0.15f && beat <= _rooftops[i].endBeat + 0.15f)
-                    return _rooftops[i].topY;
+                var span = _rooftops[i];
+                if (beat >= span.startBeat - 0.15f && beat <= span.endBeat + 0.15f)
+                {
+                    if (span.routeTier == ActiveRouteTier)
+                        return span.topY;
+                    if (span.routeTier < 0 && sharedMatch < -50f)
+                        sharedMatch = span.topY;
+                    if (anyMatch < -50f)
+                        anyMatch = span.topY;
+                }
             }
+            if (sharedMatch > -50f) return sharedMatch;
+            if (anyMatch > -50f) return anyMatch;
             return -6f;
+        }
+
+        void SyncSharedRouteAtBeat(float beat)
+        {
+            if (ActiveRouteTier == 1) return;
+            bool hasCurrentTier = false;
+            bool hasShared = false;
+            for (int i = 0; i < _rooftops.Count; i++)
+            {
+                var span = _rooftops[i];
+                if (beat < span.startBeat || beat > span.endBeat) continue;
+                if (span.routeTier == ActiveRouteTier) hasCurrentTier = true;
+                else if (span.routeTier < 0) hasShared = true;
+            }
+            if (!hasCurrentTier && hasShared)
+                ActiveRouteTier = 1;
         }
 
         public void ResetToStart()
         {
+            ActiveRouteTier = 1;
             float startY = GetGroundYAtBeat(0f);
             if (startY < -5f) startY = 0f;
             _currentY = startY;
@@ -256,6 +287,7 @@ namespace GigDash.Gameplay
                 {
                     _currentY = groundY;
                     _verticalVel = 0f;
+                    SyncSharedRouteAtBeat(beat);
                 }
 
                 int wholeBeat = Mathf.FloorToInt(beat);
@@ -305,22 +337,38 @@ namespace GigDash.Gameplay
             if (pressed) TriggerActionInput();
         }
 
+        void AdvancePastIrrelevantObstacles()
+        {
+            while (_nextObstacleIndex < _obstacles.Count)
+            {
+                var obs = _obstacles[_nextObstacleIndex];
+                if (obs.Resolved || (obs.routeTier >= 0 && obs.routeTier != ActiveRouteTier))
+                {
+                    if (!obs.Resolved) obs.MarkResolved(true);
+                    _nextObstacleIndex++;
+                    continue;
+                }
+                break;
+            }
+        }
+
         void TryConsumeBufferedInput()
         {
             if (BeatConductor.Instance == null) return;
             float beat = BeatConductor.Instance.CurrentBeat;
 
-            while (_nextObstacleIndex < _obstacles.Count && _obstacles[_nextObstacleIndex].Resolved)
-                _nextObstacleIndex++;
+            AdvancePastIrrelevantObstacles();
 
             if (_nextObstacleIndex < _obstacles.Count)
             {
                 var obs = _obstacles[_nextObstacleIndex];
-                float delta = Mathf.Abs(beat - obs.targetBeat);
-                if (delta <= goodWindowBeats)
+                float signedDelta = beat - obs.targetBeat;
+                float absDelta = Mathf.Abs(signedDelta);
+                float window = obs.moveType == ParkourMoveType.RouteSplit ? goodWindowBeats * 1.25f : goodWindowBeats;
+                if (absDelta <= window)
                 {
-                    bool isPerfect = delta <= perfectWindowBeats;
-                    ExecuteObstacleMove(obs, isPerfect ? TimingJudgment.Perfect : TimingJudgment.Good);
+                    bool isPerfect = absDelta <= perfectWindowBeats;
+                    ExecuteObstacleMove(obs, isPerfect ? TimingJudgment.Perfect : TimingJudgment.Good, signedDelta);
                     _bufferTimer = 0f;
                     return;
                 }
@@ -330,15 +378,17 @@ namespace GigDash.Gameplay
             {
                 float landY = GetGroundYAtBeat(beat + 1.0f);
                 if (landY < -5f) landY = _currentY;
-                StartArc(beat, beat + 1.0f, _currentY, landY, 1.35f);
-                TriggerAnim(HashLeap);
-                BeatConductor.Instance.PlaySFX(SynthAudioBank.GoodHit, 1.05f, 0.65f);
+                float beatPhase = Mathf.Abs(Mathf.Repeat(beat + 0.5f, 1f) - 0.5f);
+                bool onBeat = beatPhase < 0.22f;
+                StartArc(beat, beat + 1.0f, _currentY, landY, onBeat ? 1.45f : 1.25f);
+                TriggerAnim(onBeat ? HashLeapPerfect : HashLeap);
+                BeatConductor.Instance.PlaySFX(SynthAudioBank.GoodHit, onBeat ? 1.12f : 1.0f, 0.65f);
                 ComicVfxPool.Instance?.EmitDust(transform.position);
                 _bufferTimer = 0f;
             }
         }
 
-        void ExecuteObstacleMove(ObstacleTrigger obs, TimingJudgment judgment)
+        void ExecuteObstacleMove(ObstacleTrigger obs, TimingJudgment judgment, float signedDelta)
         {
             obs.MarkResolved(true);
             _nextObstacleIndex++;
@@ -346,16 +396,40 @@ namespace GigDash.Gameplay
 
             float beat = BeatConductor.Instance.CurrentBeat;
             bool perfect = judgment == TimingJudgment.Perfect;
+            bool early = signedDelta < -0.10f;
             bool alt = (_trickCycle % 2) == 0;
 
             float endBeat = beat + obs.arcDurationBeats;
             float landY = obs.landingGroundY;
+            if (obs.nextRouteTier >= 0)
+                ActiveRouteTier = obs.nextRouteTier;
 
             switch (obs.moveType)
             {
+                case ParkourMoveType.RouteSplit:
+                    if (early || perfect)
+                    {
+                        ActiveRouteTier = 2; // High Skyline Route
+                        float climbHeight = Mathf.Max(obs.arcHeight, obs.highRouteGroundY - _currentY + 1.35f);
+                        StartArc(beat, endBeat, _currentY, obs.highRouteGroundY, climbHeight);
+                        TriggerAnim(early ? HashLeapGainer : HashWallKickPerfect);
+                        ComicVfxPool.Instance?.EmitStarburst(obs.transform.position + Vector3.up * 1.4f);
+                        ComicVfxPool.Instance?.EmitSpeedLines(transform.position + Vector3.up * 1.1f);
+                        GameManager.Instance?.SpawnRoutePopup(transform.position + Vector3.up * 2.4f, "HIGH ROUTE!", Palette.AccentGold);
+                    }
+                    else
+                    {
+                        ActiveRouteTier = 1; // Main Rooftop Route
+                        StartArc(beat, endBeat, _currentY, obs.landingGroundY, obs.arcHeight);
+                        TriggerAnim(alt ? HashVaultPerfect : HashLeapPerfect);
+                        ComicVfxPool.Instance?.EmitBurst(obs.transform.position + Vector3.up * 0.9f, Palette.CyanBeat, 14, 4.8f, 0.24f);
+                        GameManager.Instance?.SpawnRoutePopup(transform.position + Vector3.up * 2.2f, "MAIN ROUTE!", Palette.CyanBeat);
+                    }
+                    break;
+
                 case ParkourMoveType.VaultSpeaker:
-                    StartArc(beat, endBeat, _currentY, landY, obs.arcHeight);
-                    TriggerAnim(perfect ? (alt ? HashVaultDive : HashVaultPerfect) : HashVault);
+                    StartArc(beat, endBeat, _currentY, landY, early ? obs.arcHeight * 1.16f : obs.arcHeight);
+                    TriggerAnim(early ? HashVaultDive : (perfect ? HashVaultPerfect : HashVault));
                     if (perfect)
                     {
                         ComicVfxPool.Instance?.EmitStarburst(obs.transform.position + Vector3.up * 0.9f);
@@ -368,23 +442,23 @@ namespace GigDash.Gameplay
                     break;
 
                 case ParkourMoveType.LeapGap:
-                    StartArc(beat, endBeat, _currentY, landY, obs.arcHeight);
-                    TriggerAnim(perfect ? (alt ? HashLeapGainer : HashLeapPerfect) : HashLeap);
+                    StartArc(beat, endBeat, _currentY, landY, early ? obs.arcHeight * 1.14f : obs.arcHeight);
+                    TriggerAnim(early ? HashLeapGainer : (perfect ? HashLeapPerfect : HashLeap));
                     ComicVfxPool.Instance?.EmitDust(transform.position);
-                    if (perfect) ComicVfxPool.Instance?.EmitSpeedLines(transform.position + Vector3.up * 1.0f);
+                    if (perfect || early) ComicVfxPool.Instance?.EmitSpeedLines(transform.position + Vector3.up * 1.0f);
                     break;
 
                 case ParkourMoveType.SlideSign:
                     _inArc = false;
-                    TriggerAnim(perfect ? HashSlideRoll : HashSlide);
+                    TriggerAnim((perfect || alt) ? HashSlideRoll : HashSlide);
                     ComicVfxPool.Instance?.EmitDust(transform.position);
                     if (perfect)
                         ComicVfxPool.Instance?.EmitBurst(transform.position + Vector3.up * 0.5f, Palette.MagentaHot, 14, 4.8f, 0.22f);
                     break;
 
                 case ParkourMoveType.WallKick:
-                    StartArc(beat, endBeat, _currentY, landY, obs.arcHeight);
-                    TriggerAnim(perfect ? (alt ? HashWallTicTac : HashWallKickPerfect) : HashWallKick);
+                    StartArc(beat, endBeat, _currentY, landY, early ? obs.arcHeight * 1.12f : obs.arcHeight);
+                    TriggerAnim(early ? HashWallTicTac : (perfect ? HashWallKickPerfect : HashWallKick));
                     ComicVfxPool.Instance?.EmitStarburst(obs.transform.position + Vector3.up * 1.3f);
                     if (perfect) TriggerHitStop(0.055f);
                     break;
@@ -408,17 +482,35 @@ namespace GigDash.Gameplay
             while (_nextObstacleIndex < _obstacles.Count)
             {
                 var obs = _obstacles[_nextObstacleIndex];
-                if (obs.Resolved)
+                if (obs.Resolved || (obs.routeTier >= 0 && obs.routeTier != ActiveRouteTier))
                 {
+                    if (!obs.Resolved) obs.MarkResolved(true);
                     _nextObstacleIndex++;
                     continue;
                 }
 
-                if (beat > obs.targetBeat + goodWindowBeats * 0.75f)
+                float cutoff = obs.moveType == ParkourMoveType.RouteSplit ? goodWindowBeats * 0.65f : goodWindowBeats * 0.75f;
+                if (beat > obs.targetBeat + cutoff)
                 {
-                    obs.MarkResolved(false);
-                    _nextObstacleIndex++;
-                    TriggerStumble(obs);
+                    if (obs.moveType == ParkourMoveType.RouteSplit)
+                    {
+                        // Choosing not to jump at a split cleanly drops onto the Lower Alley route!
+                        obs.MarkResolved(true);
+                        _nextObstacleIndex++;
+                        ActiveRouteTier = 0;
+                        StartArc(beat, beat + 1.1f, _currentY, obs.lowRouteGroundY, 0.25f);
+                        TriggerAnim(HashSlideRoll);
+                        BeatConductor.Instance?.PlaySFX(SynthAudioBank.GoodHit, 0.85f, 0.75f);
+                        ComicVfxPool.Instance?.EmitBurst(transform.position + Vector3.up * 0.4f, Palette.MagentaHot, 12, 4.2f, 0.22f);
+                        GameManager.Instance?.SpawnRoutePopup(transform.position + Vector3.up * 2.0f, "LOW ALLEY!", Palette.MagentaHot);
+                        GameManager.Instance?.RegisterMoveResult(TimingJudgment.Good, ParkourMoveType.SlideSign, transform.position + Vector3.up * 1.5f);
+                    }
+                    else
+                    {
+                        obs.MarkResolved(false);
+                        _nextObstacleIndex++;
+                        TriggerStumble(obs);
+                    }
                 }
                 else
                 {

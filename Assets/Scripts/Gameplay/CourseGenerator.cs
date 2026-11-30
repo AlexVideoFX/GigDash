@@ -12,7 +12,8 @@ namespace GigDash.Gameplay
     public class CourseGenerator : MonoBehaviour
     {
         public float unitsPerBeat = 3.8f;
-        public int finishBeat = 120;
+        public int finishBeat = 144;
+        public int currentLevelIndex = 0;
 
         Material _rooftopMat;
         Material _speakerMat;
@@ -37,7 +38,11 @@ namespace GigDash.Gameplay
         public float FinishWorldX => finishBeat * unitsPerBeat;
 
         public (List<ObstacleTrigger> obstacles, List<RooftopSpan> rooftops) BuildCourse()
+            => BuildCourse(currentLevelIndex);
+
+        public (List<ObstacleTrigger> obstacles, List<RooftopSpan> rooftops) BuildCourse(int levelIndex)
         {
+            currentLevelIndex = Mathf.Clamp(levelIndex, 0, 2);
             ClearExisting();
             EnsureMaterials();
 
@@ -46,65 +51,153 @@ namespace GigDash.Gameplay
 
             BuildBackdrop(root.transform);
 
-            // Multi-elevation rooftop layout (real vertical parkour!)
-            _rooftopSpans.Add(new RooftopSpan { startBeat = -4f, endBeat = 15.2f, topY = 0.0f });
-            _rooftopSpans.Add(new RooftopSpan { startBeat = 18.0f, endBeat = 39.2f, topY = 1.2f });
-            _rooftopSpans.Add(new RooftopSpan { startBeat = 42.2f, endBeat = 63.2f, topY = 0.3f });
-            _rooftopSpans.Add(new RooftopSpan { startBeat = 66.2f, endBeat = 85.2f, topY = 2.0f });
-            _rooftopSpans.Add(new RooftopSpan { startBeat = 88.2f, endBeat = 107.2f, topY = 0.8f });
-            _rooftopSpans.Add(new RooftopSpan { startBeat = 110.2f, endBeat = finishBeat + 14f, topY = 1.5f });
+            if (currentLevelIndex == 0)
+                BuildLevel1SpecialOrder(root.transform);
+            else if (currentLevelIndex == 1)
+                BuildLevel2RooftopShortcut(root.transform);
+            else
+                BuildLevel3NeedleDrop(root.transform);
 
             for (int i = 0; i < _rooftopSpans.Count; i++)
-                CreateBuilding(root.transform, i, _rooftopSpans[i]);
+            {
+                var span = _rooftopSpans[i];
+                if (span.routeTier == 2)
+                    CreateElevatedBridge(root.transform, i, span, "HighCatwalk", _signMat, _goldMat);
+                else if (span.routeTier == 1)
+                    CreateElevatedBridge(root.transform, i, span, "MidSkybridge", _rooftopMat, _cyanMat);
+                else if (span.routeTier == 0)
+                    CreateAlleyDeck(root.transform, i, span);
+                else
+                    CreateBuilding(root.transform, i, span);
+            }
 
             BuildSpanningCables(root.transform);
 
-            // Intro (y = 0.0)
-            SpawnSpeakerVault(root.transform, 8f, 0.0f, 0.0f, perfectArc: false);
-
-            // Gap 1: Climb UP onto Elevated Club Roof (0.0 -> 1.2)
-            SpawnLeapGap(root.transform, 15.2f, 2.8f, 0.0f, 1.2f, 2.0f);
-
-            // Verse 1 (y = 1.2)
-            SpawnSpeakerVault(root.transform, 21f, 1.2f, 1.2f, perfectArc: true);
-            SpawnSignSlide(root.transform, 25f, 1.2f);
-            SpawnSpeakerVault(root.transform, 29.5f, 1.2f, 1.2f, perfectArc: false);
-            SpawnWallKick(root.transform, 33.5f, 1.2f, 1.2f);
-
-            // Gap 2: Drop DOWN to Alley Roof (1.2 -> 0.3)
-            SpawnLeapGap(root.transform, 39.2f, 3.0f, 1.2f, 0.3f, 2.1f);
-
-            // Pre-Chorus 2-Beat Doubles (y = 0.3)
-            SpawnSpeakerVault(root.transform, 46f, 0.3f, 0.3f, perfectArc: false);
-            SpawnSpeakerVault(root.transform, 48.5f, 0.3f, 0.3f, perfectArc: true);
-            SpawnSignSlide(root.transform, 52.5f, 0.3f);
-            SpawnWallKick(root.transform, 57f, 0.3f, 0.3f);
-
-            // Gap 3: Launch UP to High Billboard Catwalk (0.3 -> 2.0)
-            SpawnLeapGap(root.transform, 63.2f, 3.0f, 0.3f, 2.0f, 2.3f);
-
-            // Chorus High Roof (y = 2.0)
-            SpawnSpeakerVault(root.transform, 69.5f, 2.0f, 2.0f, perfectArc: true);
-            SpawnSignSlide(root.transform, 74f, 2.0f);
-            SpawnWallKick(root.transform, 78f, 2.0f, 2.0f);
-            SpawnSpeakerVault(root.transform, 81.5f, 2.0f, 2.0f, perfectArc: false);
-
-            // Gap 4: Big Reverse-Gainer Drop (2.0 -> 0.8)
-            SpawnLeapGap(root.transform, 85.2f, 3.0f, 2.0f, 0.8f, 2.2f);
-
-            // Bridge (y = 0.8)
-            SpawnSpeakerVault(root.transform, 92f, 0.8f, 0.8f, perfectArc: false);
-            SpawnSpeakerVault(root.transform, 95f, 0.8f, 0.8f, perfectArc: true);
-            SpawnSignSlide(root.transform, 99.5f, 0.8f);
-            SpawnWallKick(root.transform, 103.5f, 0.8f, 0.8f);
-
-            // Gap 5: Final Climb onto Festival Stage Roof (0.8 -> 1.5)
-            SpawnLeapGap(root.transform, 107.2f, 3.0f, 0.8f, 1.5f, 2.25f);
-            SpawnSpeakerVault(root.transform, 114f, 1.5f, 1.5f, perfectArc: true);
-
-            BuildDjFinishBooth(root.transform, finishBeat, 1.5f);
-
             return (new List<ObstacleTrigger>(_spawnedObstacles), new List<RooftopSpan>(_rooftopSpans));
+        }
+
+        void BuildLevel1SpecialOrder(Transform root)
+        {
+            // Special Order (120.08 BPM) — Finish on Beat 144 climax
+            finishBeat = 144;
+            _rooftopSpans.Add(new RooftopSpan { startBeat = -4f, endBeat = 16f, topY = 0.0f, routeTier = -1 });
+            SpawnSpeakerVault(root, 8f, 0.0f, 0.0f, perfectArc: false, routeTier: -1);
+
+            // Beat 16 (Guitar/Synth drops in): First 3-way Route Fork! (Beats 16..48)
+            SpawnThreeWayBranch(root, forkBeat: 16f, mergeBeat: 48f, startY: 0.0f, lowY: -0.6f, midY: 1.6f, highY: 3.5f, mergeY: 0.4f);
+
+            // Beats 48..64 (Pre-Chorus Lift)
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 48f, endBeat = 64f, topY = 0.4f, routeTier = -1 });
+            SpawnSpeakerVault(root, 52.5f, 0.4f, 0.4f, perfectArc: true, routeTier: -1);
+            SpawnSignSlide(root, 57.5f, 0.4f, routeTier: -1);
+
+            // Beat 64 (Chorus 1 Hits!): Second 3-way Route Fork! (Beats 64..96)
+            SpawnThreeWayBranch(root, forkBeat: 64f, mergeBeat: 96f, startY: 0.4f, lowY: -0.3f, midY: 1.9f, highY: 3.9f, mergeY: 0.8f);
+
+            // Beats 96..112 (Bridge Convergence)
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 96f, endBeat = 111.5f, topY = 0.8f, routeTier = -1 });
+            SpawnSpeakerVault(root, 102f, 0.8f, 0.8f, perfectArc: false, routeTier: -1);
+            SpawnSignSlide(root, 107f, 0.8f, routeTier: -1);
+
+            // Beats 112..144 (Climax Peak Push into DJ Booth)
+            SpawnLeapGap(root, 111.5f, 3.0f, 0.8f, 1.6f, 2.2f);
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 114.5f, endBeat = finishBeat + 14f, topY = 1.6f, routeTier = -1 });
+            SpawnWallKick(root, 122f, 1.6f, 1.6f, routeTier: -1);
+            SpawnSpeakerVault(root, 132f, 1.6f, 1.6f, perfectArc: true, routeTier: -1);
+
+            BuildDjFinishBooth(root, finishBeat, 1.6f);
+        }
+
+        void BuildLevel2RooftopShortcut(Transform root)
+        {
+            // Rooftop Shortcut (120.00 BPM) — Guitar Riff Fork at Beat 32, Chorus Fork at Beat 96
+            finishBeat = 152;
+            _rooftopSpans.Add(new RooftopSpan { startBeat = -4f, endBeat = 32f, topY = 0.0f, routeTier = -1 });
+            SpawnSpeakerVault(root, 8f, 0.0f, 0.0f, perfectArc: false, routeTier: -1);
+            SpawnSignSlide(root, 16f, 0.0f, routeTier: -1);
+            SpawnWallKick(root, 24f, 0.0f, 0.0f, routeTier: -1);
+
+            // Beat 32 (Guitar Riff Drop): Fork 1 (Beats 32..64)
+            SpawnThreeWayBranch(root, forkBeat: 32f, mergeBeat: 64f, startY: 0.0f, lowY: -0.6f, midY: 1.6f, highY: 3.5f, mergeY: 1.0f);
+
+            // Beats 64..96 (Mid Verse)
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 64f, endBeat = 96f, topY = 1.0f, routeTier = -1 });
+            SpawnSpeakerVault(root, 72f, 1.0f, 1.0f, perfectArc: true, routeTier: -1);
+            SpawnSignSlide(root, 80f, 1.0f, routeTier: -1);
+            SpawnWallKick(root, 88f, 1.0f, 1.0f, routeTier: -1);
+
+            // Beat 96 (Chorus 1 Slams In!): Fork 2 (Beats 96..128)
+            SpawnThreeWayBranch(root, forkBeat: 96f, mergeBeat: 128f, startY: 1.0f, lowY: -0.2f, midY: 2.0f, highY: 4.0f, mergeY: 1.6f);
+
+            // Beats 128..152 (Final Sprint)
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 128f, endBeat = finishBeat + 14f, topY = 1.6f, routeTier = -1 });
+            SpawnSpeakerVault(root, 136f, 1.6f, 1.6f, perfectArc: false, routeTier: -1);
+            SpawnSpeakerVault(root, 142f, 1.6f, 1.6f, perfectArc: true, routeTier: -1);
+
+            BuildDjFinishBooth(root, finishBeat, 1.6f);
+        }
+
+        void BuildLevel3NeedleDrop(Transform root)
+        {
+            // Needle Drop (136.00 BPM) — 8-Beat Synth Stabs, Beat 32 Drop Fork, Beat 112 Breakdown, Beat 128 Final Climb
+            finishBeat = 160;
+            _rooftopSpans.Add(new RooftopSpan { startBeat = -4f, endBeat = 15.2f, topY = 0.0f, routeTier = -1 });
+            SpawnSpeakerVault(root, 8f, 0.0f, 0.0f, perfectArc: false, routeTier: -1);
+            SpawnLeapGap(root, 15.2f, 2.8f, 0.0f, 0.8f, 2.1f);
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 18.0f, endBeat = 32f, topY = 0.8f, routeTier = -1 });
+            SpawnWallKick(root, 24f, 0.8f, 0.8f, routeTier: -1);
+
+            // Beat 32 (Main 136 BPM Drop!): Fork 1 (Beats 32..64)
+            SpawnThreeWayBranch(root, forkBeat: 32f, mergeBeat: 64f, startY: 0.8f, lowY: -0.5f, midY: 1.7f, highY: 3.7f, mergeY: 1.6f);
+
+            // Beats 64..112 (Driving High Skyline)
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 64f, endBeat = 96f, topY = 1.6f, routeTier = -1 });
+            SpawnSpeakerVault(root, 72f, 1.6f, 1.6f, perfectArc: true, routeTier: -1);
+            SpawnSignSlide(root, 78f, 1.6f, routeTier: -1);
+            SpawnWallKick(root, 86f, 1.6f, 1.6f, routeTier: -1);
+
+            // Beat 96..128 (Chorus Peak Fork 2!)
+            SpawnThreeWayBranch(root, forkBeat: 96f, mergeBeat: 128f, startY: 1.6f, lowY: -0.2f, midY: 2.0f, highY: 4.0f, mergeY: 1.2f);
+
+            // Beats 128..160 (Chorus Finale Climb -> Pirate Radio Finish)
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 128f, endBeat = 141.5f, topY = 1.2f, routeTier = -1 });
+            SpawnSpeakerVault(root, 134f, 1.2f, 1.2f, perfectArc: true, routeTier: -1);
+            SpawnLeapGap(root, 141.5f, 3.0f, 1.2f, 2.2f, 2.4f);
+            _rooftopSpans.Add(new RooftopSpan { startBeat = 144.5f, endBeat = finishBeat + 14f, topY = 2.2f, routeTier = -1 });
+            SpawnWallKick(root, 150f, 2.2f, 2.2f, routeTier: -1);
+
+            BuildDjFinishBooth(root, finishBeat, 2.2f);
+        }
+
+        void SpawnThreeWayBranch(Transform root, float forkBeat, float mergeBeat, float startY, float lowY, float midY, float highY, float mergeY)
+        {
+            float splitLandBeat = forkBeat + 2.2f;
+            float branchEndBeat = mergeBeat - 2.6f;
+
+            // Stacked simultaneous 3-tier platforms
+            _rooftopSpans.Add(new RooftopSpan { startBeat = forkBeat + 0.5f, endBeat = branchEndBeat, topY = lowY, routeTier = 0 });
+            _rooftopSpans.Add(new RooftopSpan { startBeat = splitLandBeat, endBeat = branchEndBeat, topY = midY, routeTier = 1 });
+            _rooftopSpans.Add(new RooftopSpan { startBeat = splitLandBeat, endBeat = branchEndBeat, topY = highY, routeTier = 2 });
+
+            // Fork launcher
+            SpawnRouteSplit(root, forkBeat, startY, lowY, midY, highY);
+
+            float midBeat1 = Mathf.Round(Mathf.Lerp(splitLandBeat, branchEndBeat, 0.30f));
+            float midBeat2 = Mathf.Round(Mathf.Lerp(splitLandBeat, branchEndBeat, 0.64f));
+
+            // High Skyline obstacles (Tier 2 - acrobatic WallKicks & Speakers + Gold diamonds)
+            SpawnWallKick(root, midBeat1 + 1f, highY, highY, routeTier: 2);
+            SpawnSpeakerVault(root, midBeat2 + 1f, highY, mergeY, perfectArc: true, routeTier: 2, nextRouteTier: 1);
+
+            // Mid Main Roof obstacles (Tier 1)
+            SpawnSpeakerVault(root, midBeat1, midY, midY, perfectArc: false, routeTier: 1);
+            SpawnSignSlide(root, midBeat2, midY, routeTier: 1);
+            SpawnLeapGap(root, branchEndBeat, mergeBeat - branchEndBeat, midY, mergeY, 1.85f, routeTier: 1, nextRouteTier: 1);
+
+            // Low Alley obstacles (Tier 0 - slides + recovery amp launch at end!)
+            SpawnSignSlide(root, midBeat1 - 1f, lowY, routeTier: 0);
+            SpawnSpeakerVault(root, midBeat2, lowY, lowY, perfectArc: false, routeTier: 0);
+            SpawnSpeakerVault(root, branchEndBeat, lowY, mergeY, perfectArc: true, routeTier: 0, nextRouteTier: 1);
         }
 
         void ClearExisting()
@@ -357,6 +450,70 @@ namespace GigDash.Gameplay
             }
         }
 
+        void CreateElevatedBridge(Transform parent, int index, RooftopSpan span, string prefix, Material deckMat, Material trimMat)
+        {
+            float startX = span.startBeat * unitsPerBeat;
+            float endX = span.endBeat * unitsPerBeat;
+            float width = Mathf.Max(3f, endX - startX);
+            float centerX = (startX + endX) * 0.5f;
+
+            var bridge = new GameObject($"{prefix}_{index}_Y{span.topY:F1}");
+            bridge.transform.SetParent(parent);
+
+            var deck = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            deck.name = "BridgeDeck";
+            deck.transform.SetParent(bridge.transform);
+            deck.transform.position = new Vector3(centerX, span.topY - 0.16f, 0f);
+            deck.transform.localScale = new Vector3(width, 0.32f, 2.6f);
+            deck.GetComponent<Renderer>().sharedMaterial = deckMat;
+
+            var trim = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            trim.name = "BridgeNeonTrim";
+            trim.transform.SetParent(bridge.transform);
+            trim.transform.position = new Vector3(centerX, span.topY - 0.34f, -1.32f);
+            trim.transform.localScale = new Vector3(width, 0.10f, 0.08f);
+            DestroyImmediate(trim.GetComponent<Collider>());
+            trim.GetComponent<Renderer>().sharedMaterial = trimMat;
+
+            // Background steel support columns behind play lane (z = 1.45)
+            for (float px = startX + 3.0f; px < endX - 2.0f; px += 12f)
+            {
+                var post = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                post.name = "BridgeSupport";
+                post.transform.SetParent(bridge.transform);
+                post.transform.position = new Vector3(px, span.topY - 2.6f, 1.45f);
+                post.transform.localScale = new Vector3(0.28f, 4.8f, 0.28f);
+                DestroyImmediate(post.GetComponent<Collider>());
+                post.GetComponent<Renderer>().sharedMaterial = _signMat;
+            }
+        }
+
+        void CreateAlleyDeck(Transform parent, int index, RooftopSpan span)
+        {
+            float startX = span.startBeat * unitsPerBeat;
+            float endX = span.endBeat * unitsPerBeat;
+            float width = Mathf.Max(3f, endX - startX);
+            float centerX = (startX + endX) * 0.5f;
+
+            var alley = new GameObject($"LowAlley_{index}_Y{span.topY:F1}");
+            alley.transform.SetParent(parent);
+
+            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            floor.name = "AlleyRooftop";
+            floor.transform.SetParent(alley.transform);
+            floor.transform.position = new Vector3(centerX, span.topY - 4.0f, 0f);
+            floor.transform.localScale = new Vector3(width, 8.0f, 3.8f);
+            floor.GetComponent<Renderer>().sharedMaterial = _rooftopMat;
+
+            var neonEdge = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            neonEdge.name = "AlleyMagentaLip";
+            neonEdge.transform.SetParent(alley.transform);
+            neonEdge.transform.position = new Vector3(centerX, span.topY - 0.08f, -1.92f);
+            neonEdge.transform.localScale = new Vector3(width, 0.14f, 0.08f);
+            DestroyImmediate(neonEdge.GetComponent<Collider>());
+            neonEdge.GetComponent<Renderer>().sharedMaterial = _magentaMat;
+        }
+
         void BuildWaterTower(Transform parent, Vector3 basePos, float scale)
         {
             var tower = new GameObject("WaterTower");
@@ -500,7 +657,44 @@ namespace GigDash.Gameplay
             }
         }
 
-        void SpawnSpeakerVault(Transform parent, float beat, float startY, float landY, bool perfectArc)
+        void SpawnRouteSplit(Transform parent, float beat, float startY, float lowY, float midY, float highY)
+        {
+            float x = beat * unitsPerBeat;
+            var root = new GameObject($"RouteFork_{beat}");
+            root.transform.SetParent(parent);
+            root.transform.position = new Vector3(x, startY, 0f);
+
+            // Visual launch wedge (angled gold kicker ramp + cyan mid arrow + magenta drop arrow)
+            var ramp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            ramp.name = "GoldLaunchWedge";
+            ramp.transform.SetParent(root.transform);
+            ramp.transform.localPosition = new Vector3(-0.35f, 0.35f, 0f);
+            ramp.transform.localRotation = Quaternion.Euler(0f, 0f, 24f);
+            ramp.transform.localScale = new Vector3(1.55f, 0.24f, 1.35f);
+            DestroyImmediate(ramp.GetComponent<Collider>());
+            ramp.GetComponent<Renderer>().sharedMaterial = _goldMat;
+
+            var chevron = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            chevron.name = "RouteForkSign";
+            chevron.transform.SetParent(root.transform);
+            chevron.transform.localPosition = new Vector3(0.4f, 1.85f, 0.9f);
+            chevron.transform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            chevron.transform.localScale = new Vector3(0.75f, 0.75f, 0.25f);
+            DestroyImmediate(chevron.GetComponent<Collider>());
+            chevron.GetComponent<Renderer>().sharedMaterial = _cyanMat;
+
+            var trigger = AttachTrigger(root, ParkourMoveType.RouteSplit, beat, 2.2f, Mathf.Max(1.6f, midY - startY + 1.3f), midY, Palette.AccentGold, routeTier: -1);
+            trigger.highRouteGroundY = highY;
+            trigger.lowRouteGroundY = lowY;
+            _spawnedObstacles.Add(trigger);
+
+            // Diamond trails visually previewing High, Mid, and Low routes!
+            SpawnDiamondArc(parent, beat + 0.25f, beat + 2.2f, startY, highY, highY - startY + 1.2f, 3);
+            SpawnDiamondArc(parent, beat + 0.35f, beat + 2.1f, startY, midY, 1.4f, 2);
+            SpawnDiamondArc(parent, beat + 0.6f, beat + 2.2f, lowY, lowY, 0.1f, 2);
+        }
+
+        void SpawnSpeakerVault(Transform parent, float beat, float startY, float landY, bool perfectArc, int routeTier = -1, int nextRouteTier = -1)
         {
             float x = beat * unitsPerBeat;
             var root = new GameObject($"SpeakerStack_{beat}");
@@ -524,7 +718,7 @@ namespace GigDash.Gameplay
             DestroyImmediate(baffle.GetComponent<Collider>());
             baffle.GetComponent<Renderer>().sharedMaterial = _speakerMat;
 
-            // Top mini amp head with glowing cyan dial bar
+            // Top mini amp head with glowing dial bar
             var head = GameObject.CreatePrimitive(PrimitiveType.Cube);
             head.name = "AmpHead";
             head.transform.SetParent(body.transform);
@@ -563,26 +757,28 @@ namespace GigDash.Gameplay
                 cap.GetComponent<Renderer>().sharedMaterial = _signMat;
             }
 
-            var trigger = AttachTrigger(root, ParkourMoveType.VaultSpeaker, beat, 1.4f, 1.95f, landY, Palette.CyanBeat);
+            float arcH = landY > startY + 0.2f ? Mathf.Max(1.95f, landY - startY + 1.3f) : 1.95f;
+            float arcDur = nextRouteTier >= 0 ? 2.4f : 1.4f;
+            var trigger = AttachTrigger(root, ParkourMoveType.VaultSpeaker, beat, arcDur, arcH, landY, Palette.CyanBeat, routeTier, nextRouteTier);
             _spawnedObstacles.Add(trigger);
 
-            SpawnDiamondArc(parent, beat, beat + 1.4f, startY, landY, 2.0f, perfectArc ? 3 : 2);
+            SpawnDiamondArc(parent, beat, beat + arcDur, startY, landY, arcH, perfectArc ? 3 : 2);
         }
 
-        void SpawnLeapGap(Transform parent, float startBeat, float gapBeats, float startY, float landY, float height)
+        void SpawnLeapGap(Transform parent, float startBeat, float gapBeats, float startY, float landY, float height, int routeTier = -1, int nextRouteTier = -1)
         {
             float x = startBeat * unitsPerBeat;
             var root = new GameObject($"GapEdge_{startBeat}");
             root.transform.SetParent(parent);
             root.transform.position = new Vector3(x, startY, 0f);
 
-            var trigger = AttachTrigger(root, ParkourMoveType.LeapGap, startBeat, gapBeats, height, landY, Palette.CyanBeat);
+            var trigger = AttachTrigger(root, ParkourMoveType.LeapGap, startBeat, gapBeats, height, landY, Palette.CyanBeat, routeTier, nextRouteTier);
             _spawnedObstacles.Add(trigger);
 
             SpawnDiamondArc(parent, startBeat + 0.2f, startBeat + gapBeats - 0.2f, startY, landY, height + 0.25f, 3);
         }
 
-        void SpawnSignSlide(Transform parent, float beat, float groundY)
+        void SpawnSignSlide(Transform parent, float beat, float groundY, int routeTier = -1)
         {
             float x = beat * unitsPerBeat;
             var root = new GameObject($"NeonSignSlide_{beat}");
@@ -624,13 +820,13 @@ namespace GigDash.Gameplay
                 post.GetComponent<Renderer>().sharedMaterial = _speakerMat;
             }
 
-            var trigger = AttachTrigger(root, ParkourMoveType.SlideSign, beat, 1.0f, 0f, groundY, Palette.MagentaHot);
+            var trigger = AttachTrigger(root, ParkourMoveType.SlideSign, beat, 1.0f, 0f, groundY, Palette.MagentaHot, routeTier);
             _spawnedObstacles.Add(trigger);
 
             SpawnDiamond(parent, new Vector3(x, groundY + 0.55f, 0f));
         }
 
-        void SpawnWallKick(Transform parent, float beat, float startY, float landY)
+        void SpawnWallKick(Transform parent, float beat, float startY, float landY, int routeTier = -1, int nextRouteTier = -1)
         {
             float x = beat * unitsPerBeat;
             var root = new GameObject($"BillboardWallKick_{beat}");
@@ -669,13 +865,13 @@ namespace GigDash.Gameplay
             DestroyImmediate(posterAccent.GetComponent<Collider>());
             posterAccent.GetComponent<Renderer>().sharedMaterial = _magentaMat;
 
-            var trigger = AttachTrigger(root, ParkourMoveType.WallKick, beat, 1.6f, 2.55f, landY, Palette.AccentGold);
+            var trigger = AttachTrigger(root, ParkourMoveType.WallKick, beat, 1.6f, 2.55f, landY, Palette.AccentGold, routeTier, nextRouteTier);
             _spawnedObstacles.Add(trigger);
 
             SpawnDiamondArc(parent, beat + 0.15f, beat + 1.55f, startY, landY, 2.7f, 3);
         }
 
-        ObstacleTrigger AttachTrigger(GameObject root, ParkourMoveType moveType, float targetBeat, float arcBeats, float arcHeight, float landY, Color cueColor)
+        ObstacleTrigger AttachTrigger(GameObject root, ParkourMoveType moveType, float targetBeat, float arcBeats, float arcHeight, float landY, Color cueColor, int routeTier = -1, int nextRouteTier = -1)
         {
             var trig = root.AddComponent<ObstacleTrigger>();
             trig.moveType = moveType;
@@ -683,6 +879,8 @@ namespace GigDash.Gameplay
             trig.arcDurationBeats = arcBeats;
             trig.arcHeight = arcHeight;
             trig.landingGroundY = landY;
+            trig.routeTier = routeTier;
+            trig.nextRouteTier = nextRouteTier;
 
             var marker = GameObject.CreatePrimitive(PrimitiveType.Cube);
             marker.name = "BeatCueMarker";

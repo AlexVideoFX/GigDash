@@ -17,6 +17,15 @@ namespace GigDash.Core
     public enum GameState { Title, Playing, Paused, Won, Lost }
 
     [Serializable]
+    public struct LevelTrackConfig
+    {
+        public string title;
+        public AudioClip musicClip;
+        public float bpm;
+        public float firstBeatOffset;
+    }
+
+    [Serializable]
     public class GigDashSaveData
     {
         public int bestScore;
@@ -24,11 +33,12 @@ namespace GigDash.Core
     }
 
     /// <summary>
-    /// Single owner of GigDash run state, Fever Flow camera dynamics, scoring, and live services integration.
+    /// Single owner of GigDash run state, Fever Flow camera dynamics, multi-level track sync, and live services integration.
     /// </summary>
     public class GameManager : MonoBehaviour
     {
         public static GameManager Instance { get; private set; }
+        public static int SelectedLevelIndex { get; private set; } = 0;
 
         [Header("Scene References")]
         public CourierController courier;
@@ -36,6 +46,9 @@ namespace GigDash.Core
         public BeatConductor beatConductor;
         public GameShellUI shellUI;
         public CinemachineCamera sideCam;
+
+        [Header("Level Soundtracks")]
+        public LevelTrackConfig[] levels = new LevelTrackConfig[0];
 
         [Header("Run Rules")]
         public int maxVinylHearts = 3;
@@ -85,13 +98,7 @@ namespace GigDash.Core
 
             if (sideCam != null) _baseOrthoSize = sideCam.Lens.OrthographicSize;
 
-            if (courseGenerator != null && courier != null)
-            {
-                var (obs, rooftops) = courseGenerator.BuildCourse();
-                courier.unitsPerBeat = courseGenerator.unitsPerBeat;
-                courier.RegisterCourse(obs, rooftops);
-                courier.ResetToStart();
-            }
+            SelectLevel(SelectedLevelIndex);
 
             if (courier != null)
                 _runnerAnchor = courier.transform.Find("RunnerAnchor") ?? courier.transform;
@@ -102,6 +109,42 @@ namespace GigDash.Core
 
             EnterTitle();
             _ = LoadCloudBestAsync();
+        }
+
+        public void SelectLevel(int index)
+        {
+            int count = levels != null ? levels.Length : 0;
+            SelectedLevelIndex = count > 0 ? Mathf.Clamp(index, 0, count - 1) : Mathf.Clamp(index, 0, 2);
+
+            if (beatConductor != null && levels != null && SelectedLevelIndex < levels.Length)
+            {
+                var cfg = levels[SelectedLevelIndex];
+                if (cfg.musicClip != null) beatConductor.musicClip = cfg.musicClip;
+                if (cfg.bpm > 40f) beatConductor.bpm = cfg.bpm;
+                beatConductor.firstBeatOffset = cfg.firstBeatOffset;
+            }
+
+            if (courseGenerator != null && courier != null)
+            {
+                var (obs, rooftops) = courseGenerator.BuildCourse(SelectedLevelIndex);
+                courier.unitsPerBeat = courseGenerator.unitsPerBeat;
+                courier.RegisterCourse(obs, rooftops);
+                courier.ResetToStart();
+            }
+
+            StatsChanged?.Invoke();
+        }
+
+        public void NextLevel()
+        {
+            int count = (levels != null && levels.Length > 0) ? levels.Length : 3;
+            SelectedLevelIndex = (SelectedLevelIndex + 1) % count;
+            RestartRun();
+        }
+
+        public void SpawnRoutePopup(Vector3 worldPos, string label, Color color)
+        {
+            shellUI?.SpawnComicPopup(worldPos, label, color, 1.25f);
         }
 
         void EnterTitle()

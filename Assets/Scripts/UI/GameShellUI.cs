@@ -20,11 +20,13 @@ namespace GigDash.UI
 
         GameObject _titleGroup;
         TextMeshProUGUI _titlePromptText;
+        Image[] _levelBtnImages;
 
         GameObject _hudGroup;
         TextMeshProUGUI _scoreText;
         TextMeshProUGUI _comboText;
         TextMeshProUGUI _heartsText;
+        TextMeshProUGUI _routeText;
         Image _progressFill;
         RectTransform _beatPulseBar;
         int _lastComboShown;
@@ -37,6 +39,7 @@ namespace GigDash.UI
         GameObject _endGroup;
         TextMeshProUGUI _endTitleText;
         TextMeshProUGUI _endStatsText;
+        Button _nextLevelBtn;
         RectTransform _endBannerRect;
 
         Image _flashOverlay;
@@ -156,14 +159,30 @@ namespace GigDash.UI
             PlaceNormalized(sub.rectTransform, new Vector2(0.5f, 0.45f), new Vector2(700f, 45f));
 
             _titlePromptText = CreateText(_titleGroup.transform, "TitlePrompt", "PRESS SPACE OR CLICK TO RUN", 24, Palette.CyanBeat, FontStyles.Bold);
-            PlaceNormalized(_titlePromptText.rectTransform, new Vector2(0.5f, 0.25f), new Vector2(650f, 45f));
+            PlaceNormalized(_titlePromptText.rectTransform, new Vector2(0.5f, 0.34f), new Vector2(650f, 40f));
+
+            string[] lvlNames = { "1: SPECIAL ORDER", "2: ROOFTOP SHORTCUT", "3: NEEDLE DROP" };
+            _levelBtnImages = new Image[lvlNames.Length];
+            for (int i = 0; i < lvlNames.Length; i++)
+            {
+                int idx = i;
+                var lBtn = CreateButton(_titleGroup.transform, $"LevelBtn_{i}", lvlNames[i], Palette.SkyTwilight, Palette.CreamText, () =>
+                {
+                    BeatConductor.Instance?.PlayUiClick();
+                    GameManager.Instance?.SelectLevel(idx);
+                });
+                _levelBtnImages[i] = lBtn.GetComponent<Image>();
+                var lbl = lBtn.GetComponentInChildren<TextMeshProUGUI>();
+                if (lbl != null) lbl.fontSize = 15;
+                PlaceNormalized(lBtn.GetComponent<RectTransform>(), new Vector2(0.24f + i * 0.26f, 0.24f), new Vector2(230f, 38f));
+            }
 
             var startBtn = CreateButton(_titleGroup.transform, "StartButton", "DROP THE NEEDLE", Palette.AccentGold, Palette.InkOutline, () =>
             {
                 BeatConductor.Instance?.PlayUiClick();
                 GameManager.Instance?.StartRun();
             });
-            PlaceNormalized(startBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0.14f), new Vector2(280f, 52f));
+            PlaceNormalized(startBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0.12f), new Vector2(280f, 52f));
         }
 
         void BuildHudPanel(Transform root)
@@ -185,10 +204,14 @@ namespace GigDash.UI
 
             _heartsText = CreateText(topBar.transform, "HeartsText", "VINYL: ● ● ●", 20, Palette.MagentaHot, FontStyles.Bold);
             _heartsText.alignment = TextAlignmentOptions.Left;
-            PlaceAnchor(_heartsText.rectTransform, new Vector2(0f, 0.5f), new Vector2(20f, -14f), new Vector2(240f, 28f));
+            PlaceAnchor(_heartsText.rectTransform, new Vector2(0f, 0.5f), new Vector2(20f, -14f), new Vector2(220f, 28f));
+
+            _routeText = CreateText(topBar.transform, "RouteText", "ROUTE: MAIN ROOF", 17, Palette.CyanBeat, FontStyles.Bold);
+            _routeText.alignment = TextAlignmentOptions.Center;
+            PlaceNormalized(_routeText.rectTransform, new Vector2(0.5f, 0.22f), new Vector2(360f, 24f));
 
             var barBg = CreatePanel(topBar.transform, "ProgressBg", Palette.SkyTwilight);
-            PlaceNormalized(barBg.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(360f, 18f));
+            PlaceNormalized(barBg.GetComponent<RectTransform>(), new Vector2(0.5f, 0.65f), new Vector2(360f, 16f));
             var barFillObj = CreatePanel(barBg.transform, "ProgressFill", Palette.CyanBeat);
             _progressFill = barFillObj.GetComponent<Image>();
             _progressFill.type = Image.Type.Filled;
@@ -278,7 +301,14 @@ namespace GigDash.UI
                 BeatConductor.Instance?.PlayUiClick();
                 GameManager.Instance?.RestartRun();
             });
-            PlaceNormalized(replayBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0.16f), new Vector2(280f, 52f));
+            PlaceNormalized(replayBtn.GetComponent<RectTransform>(), new Vector2(0.32f, 0.16f), new Vector2(220f, 48f));
+
+            _nextLevelBtn = CreateButton(card.transform, "NextLevelBtn", "NEXT TRACK >>", Palette.AccentGold, Palette.InkOutline, () =>
+            {
+                BeatConductor.Instance?.PlayUiClick();
+                GameManager.Instance?.NextLevel();
+            });
+            PlaceNormalized(_nextLevelBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 0.16f), new Vector2(210f, 48f));
         }
 
         void OnStateChanged(GameState state)
@@ -330,6 +360,22 @@ namespace GigDash.UI
 
             _heartsText.text = "VINYL: " + new string('●', gm.VinylHearts) + new string('○', Mathf.Max(0, gm.maxVinylHearts - gm.VinylHearts));
             if (_progressFill != null) _progressFill.fillAmount = gm.Progress01;
+
+            if (_routeText != null && gm.courier != null)
+            {
+                int tier = gm.courier.ActiveRouteTier;
+                _routeText.text = tier == 2 ? "ROUTE: HIGH SKYLINE" : (tier == 0 ? "ROUTE: LOW ALLEY" : "ROUTE: MAIN ROOF");
+                _routeText.color = tier == 2 ? Palette.AccentGold : (tier == 0 ? Palette.MagentaHot : Palette.CyanBeat);
+            }
+
+            if (_levelBtnImages != null)
+            {
+                for (int i = 0; i < _levelBtnImages.Length; i++)
+                {
+                    if (_levelBtnImages[i] != null)
+                        _levelBtnImages[i].color = i == GameManager.SelectedLevelIndex ? Palette.MagentaHot : Palette.SkyTwilight;
+                }
+            }
 
             if (gm.State == GameState.Won || gm.State == GameState.Lost)
             {
