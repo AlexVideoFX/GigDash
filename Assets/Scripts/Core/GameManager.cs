@@ -24,7 +24,7 @@ namespace GigDash.Core
     }
 
     /// <summary>
-    /// Single owner of GigDash run state, scoring, vinyl integrity, and live services integration.
+    /// Single owner of GigDash run state, Fever Flow camera dynamics, scoring, and live services integration.
     /// </summary>
     public class GameManager : MonoBehaviour
     {
@@ -60,6 +60,7 @@ namespace GigDash.Core
         Transform _titlePanAnchor;
         Transform _runnerAnchor;
         float _titlePanX;
+        float _baseOrthoSize = 4.2f;
 
         void Awake()
         {
@@ -82,6 +83,8 @@ namespace GigDash.Core
             if (shellUI == null) shellUI = FindAnyObjectByType<GameShellUI>();
             if (sideCam == null) sideCam = FindAnyObjectByType<CinemachineCamera>();
 
+            if (sideCam != null) _baseOrthoSize = sideCam.Lens.OrthographicSize;
+
             if (courseGenerator != null && courier != null)
             {
                 var obs = courseGenerator.BuildCourse();
@@ -94,7 +97,7 @@ namespace GigDash.Core
                 _runnerAnchor = courier.transform.Find("RunnerAnchor") ?? courier.transform;
 
             var panGo = new GameObject("TitlePanAnchor");
-            panGo.transform.position = new Vector3(2f, 1.4f, 0f);
+            panGo.transform.position = new Vector3(1.6f, 1.8f, 0f);
             _titlePanAnchor = panGo.transform;
 
             EnterTitle();
@@ -170,8 +173,9 @@ namespace GigDash.Core
                     PerfectCount++;
                     int pPts = 250 * Mathf.Max(1, Combo);
                     Score += pPts;
-                    string pLabel = moveType == ParkourMoveType.WallKick ? "SHRED!" : "PERFECT!";
-                    shellUI?.SpawnComicPopup(popupWorldPos, $"{pLabel}\n+{pPts}", Palette.AccentGold, 1.15f);
+                    string pLabel = moveType == ParkourMoveType.WallKick ? "SHRED!"
+                        : (Combo >= 4 ? "FEVER!" : "PERFECT!");
+                    shellUI?.SpawnComicPopup(popupWorldPos, $"{pLabel}\n+{pPts}", Palette.AccentGold, 1.2f);
                     break;
 
                 case TimingJudgment.Good:
@@ -186,7 +190,7 @@ namespace GigDash.Core
                     Combo = 0;
                     MissCount++;
                     VinylHearts = Mathf.Max(0, VinylHearts - 1);
-                    shellUI?.SpawnComicPopup(popupWorldPos, "SCRATCH!", Palette.AccentRed, 1.1f);
+                    shellUI?.SpawnComicPopup(popupWorldPos, "SCRATCH!", Palette.AccentRed, 1.15f);
                     if (VinylHearts <= 0)
                     {
                         LoseRun();
@@ -279,6 +283,16 @@ namespace GigDash.Core
             {
                 Progress01 = Mathf.Clamp01(courier.transform.position.x / Mathf.Max(1f, courseGenerator.FinishWorldX));
                 courseGenerator.UpdateParallax(courier.transform.position.x);
+
+                // Subtle Fever Flow camera zoom & beat kick
+                if (sideCam != null && beatConductor != null)
+                {
+                    float feverZoom = Combo >= 3 ? 0.35f : 0f;
+                    float beatBump = (1f - beatConductor.BeatPhase01) * -0.05f;
+                    float targetOrtho = _baseOrthoSize + feverZoom + beatBump;
+                    sideCam.Lens.OrthographicSize = Mathf.Lerp(sideCam.Lens.OrthographicSize, targetOrtho, Time.deltaTime * 6f);
+                }
+
                 StatsChanged?.Invoke();
             }
         }
@@ -304,10 +318,7 @@ namespace GigDash.Core
                     StatsChanged?.Invoke();
                 }
             }
-            catch
-            {
-                // Local fallback stays intact when offline
-            }
+            catch { }
         }
 
         async Task PersistAndSubmitScoreAsync(bool won)

@@ -3,12 +3,13 @@ Shader "GigDash/ScottPilgrimToon"
     Properties
     {
         _BaseColor ("Base Color", Color) = (0.27, 0.88, 0.61, 1)
-        _ShadowTint ("Shadow Tint", Color) = (0.14, 0.06, 0.16, 1)
+        _ShadowTint ("Shadow Tint", Color) = (0.21, 0.11, 0.29, 1)
         _BaseMap ("Base Map", 2D) = "white" {}
-        _CelThreshold ("Cel Threshold", Range(-1, 1)) = 0.05
+        _CelThreshold ("Cel Threshold", Range(-1, 1)) = 0.0
         _CelSmoothness ("Cel Smoothness", Range(0.001, 0.1)) = 0.02
         _RimColor ("Rim Color", Color) = (0.97, 0.87, 0.28, 1)
-        _RimStrength ("Rim Strength", Range(0, 1)) = 0.18
+        _RimStrength ("Rim Strength", Range(0, 1)) = 0.22
+        _EmissionColor ("Emission Color", Color) = (0, 0, 0, 1)
         _OutlineColor ("Outline Color", Color) = (0.10, 0.05, 0.12, 1)
         _OutlineWidth ("Outline Width (px)", Range(0, 8)) = 2.5
     }
@@ -62,6 +63,7 @@ Shader "GigDash/ScottPilgrimToon"
                 half _CelSmoothness;
                 half4 _RimColor;
                 half _RimStrength;
+                half4 _EmissionColor;
                 half4 _OutlineColor;
                 float _OutlineWidth;
             CBUFFER_END
@@ -82,7 +84,7 @@ Shader "GigDash/ScottPilgrimToon"
             {
                 half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv);
                 half3 litColor = _BaseColor.rgb * tex.rgb;
-                half3 shadowColor = litColor * _ShadowTint.rgb * 2.0h;
+                half3 shadowColor = litColor * 0.48h + litColor * _ShadowTint.rgb * 0.65h;
 
                 float3 normalWS = normalize(input.normalWS);
                 float4 shadowCoord = TransformWorldToShadowCoord(input.positionWS);
@@ -96,8 +98,9 @@ Shader "GigDash/ScottPilgrimToon"
 
                 float3 viewDir = normalize(GetWorldSpaceViewDir(input.positionWS));
                 half rim = 1.0h - saturate(dot(normalWS, viewDir));
-                half rimBand = smoothstep(0.68h, 0.72h, rim) * celBand;
+                half rimBand = smoothstep(0.66h, 0.72h, rim) * celBand;
                 color += _RimColor.rgb * rimBand * _RimStrength;
+                color += _EmissionColor.rgb;
 
                 return half4(color, 1.0h);
             }
@@ -136,6 +139,7 @@ Shader "GigDash/ScottPilgrimToon"
                 half _CelSmoothness;
                 half4 _RimColor;
                 half _RimStrength;
+                half4 _EmissionColor;
                 half4 _OutlineColor;
                 float _OutlineWidth;
             CBUFFER_END
@@ -144,10 +148,13 @@ Shader "GigDash/ScottPilgrimToon"
             {
                 Varyings output;
                 float4 clipPos = TransformObjectToHClip(input.positionOS.xyz);
-                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
-                float3 normalCS = TransformWorldToHClipDir(normalWS);
-                float2 offset = normalize(normalCS.xy + 1e-5) / _ScreenParams.xy * _OutlineWidth * clipPos.w * 2.0;
-                clipPos.xy += offset;
+                if (_OutlineWidth > 0.01)
+                {
+                    float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+                    float3 normalCS = TransformWorldToHClipDir(normalWS);
+                    float2 offset = normalize(normalCS.xy + 1e-5) / _ScreenParams.xy * _OutlineWidth * clipPos.w * 2.0;
+                    clipPos.xy += offset;
+                }
                 output.positionHCS = clipPos;
                 return output;
             }

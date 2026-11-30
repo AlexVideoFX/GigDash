@@ -5,8 +5,7 @@ using UnityEngine.Pool;
 namespace GigDash.VFX
 {
     /// <summary>
-    /// Pooled comic-arcade particle bursts strictly using GigDash's Palette.
-    /// Zero runtime Instantiate/Destroy churn during gameplay.
+    /// Pooled comic-arcade particle bursts, starbursts, dust puffs, and night motes using GigDash's Palette.
     /// </summary>
     public class ComicVfxPool : MonoBehaviour
     {
@@ -32,8 +31,8 @@ namespace GigDash.VFX
                 },
                 actionOnDestroy: ps => { if (ps != null) Destroy(ps.gameObject); },
                 collectionCheck: false,
-                defaultCapacity: 8,
-                maxSize: 20
+                defaultCapacity: 10,
+                maxSize: 28
             );
 
             CreateAmbientMotes();
@@ -58,6 +57,17 @@ namespace GigDash.VFX
             StartCoroutine(ReleaseAfter(ps, 0.75f));
         }
 
+        public void EmitStarburst(Vector3 worldPos)
+        {
+            EmitBurst(worldPos, Palette.AccentGold, 18, 6.2f, 0.30f);
+            EmitBurst(worldPos, Palette.MagentaHot, 10, 4.5f, 0.22f);
+        }
+
+        public void EmitSpeedLines(Vector3 worldPos)
+        {
+            EmitBurst(worldPos + Vector3.left * 0.4f, Palette.CyanBeat, 10, 5.5f, 0.18f);
+        }
+
         public void EmitDust(Vector3 worldPos)
         {
             EmitBurst(worldPos, Palette.CreamText, 5, 2.2f, 0.16f);
@@ -65,9 +75,9 @@ namespace GigDash.VFX
 
         public void EmitWinConfetti(Vector3 worldPos)
         {
-            EmitBurst(worldPos, Palette.AccentGold, 22, 6.5f, 0.26f);
-            EmitBurst(worldPos + Vector3.up * 0.4f, Palette.MagentaHot, 20, 6.0f, 0.24f);
-            EmitBurst(worldPos + Vector3.right * 0.3f, Palette.CyanBeat, 18, 6.0f, 0.24f);
+            EmitBurst(worldPos, Palette.AccentGold, 24, 6.8f, 0.28f);
+            EmitBurst(worldPos + Vector3.up * 0.4f, Palette.MagentaHot, 22, 6.2f, 0.26f);
+            EmitBurst(worldPos + Vector3.right * 0.3f, Palette.CyanBeat, 20, 6.2f, 0.26f);
         }
 
         System.Collections.IEnumerator ReleaseAfter(ParticleSystem ps, float delay)
@@ -115,20 +125,21 @@ namespace GigDash.VFX
             var go = new GameObject("AmbientNightMotes");
             go.transform.SetParent(transform);
             _ambientMotes = go.AddComponent<ParticleSystem>();
+            _ambientMotes.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
             var main = _ambientMotes.main;
             main.loop = true;
             main.startLifetime = 4.5f;
             main.startSpeed = 0.35f;
             main.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.12f);
-            main.maxParticles = 24;
+            main.maxParticles = 28;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             var moteColor = Palette.MagentaHot;
-            moteColor.a = 0.35f;
+            moteColor.a = 0.42f;
             main.startColor = moteColor;
 
             var emission = _ambientMotes.emission;
-            emission.rateOverTime = 5f;
+            emission.rateOverTime = 6f;
 
             var shape = _ambientMotes.shape;
             shape.shapeType = ParticleSystemShapeType.Box;
@@ -136,6 +147,8 @@ namespace GigDash.VFX
 
             var renderer = go.GetComponent<ParticleSystemRenderer>();
             renderer.sharedMaterial = _particleMat;
+
+            _ambientMotes.Play();
         }
 
         public void FollowX(float x)

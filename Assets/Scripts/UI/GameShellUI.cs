@@ -10,7 +10,8 @@ using UnityEngine.UI;
 namespace GigDash.UI
 {
     /// <summary>
-    /// Palette-styled ScreenSpaceCamera shell (Title, Playing HUD, Pause + Audio Sliders, End Milestone, Comic Popups).
+    /// Palette-styled ScreenSpaceCamera shell featuring comic-arcade logo, Fever Flow badge,
+    /// dynamic combo popups, pause audio sliders, and end-of-run milestone screens.
     /// </summary>
     public class GameShellUI : MonoBehaviour
     {
@@ -26,6 +27,8 @@ namespace GigDash.UI
         TextMeshProUGUI _heartsText;
         Image _progressFill;
         RectTransform _beatPulseBar;
+        int _lastComboShown;
+        Coroutine _comboPopRoutine;
 
         GameObject _pauseGroup;
         Slider _musicSlider;
@@ -129,14 +132,28 @@ namespace GigDash.UI
 
         void BuildTitlePanel(Transform root)
         {
-            _titleGroup = CreatePanel(root, "TitleScreen", WithAlpha(Palette.NightIndigo, 0.42f));
+            _titleGroup = CreatePanel(root, "TitleScreen", WithAlpha(Palette.NightIndigo, 0.36f));
             StretchFull(_titleGroup.GetComponent<RectTransform>());
 
-            var title = CreateText(_titleGroup.transform, "TitleLogo", "gigDash", 96, Palette.CreamText, FontStyles.Bold | FontStyles.Italic);
-            PlaceNormalized(title.rectTransform, new Vector2(0.5f, 0.62f), new Vector2(700f, 130f));
+            // Comic lightning accent bars matching the gigDash banner
+            var boltTop = CreatePanel(_titleGroup.transform, "LogoBoltTop", Palette.MagentaHot);
+            PlaceNormalized(boltTop.GetComponent<RectTransform>(), new Vector2(0.5f, 0.72f), new Vector2(440f, 10f));
+            boltTop.transform.localRotation = Quaternion.Euler(0f, 0f, -2.5f);
 
-            var sub = CreateText(_titleGroup.transform, "TitleSub", "DELIVER THE VINYL TO THE DJ", 26, Palette.MagentaHot, FontStyles.Bold);
-            PlaceNormalized(sub.rectTransform, new Vector2(0.5f, 0.47f), new Vector2(700f, 45f));
+            var boltBot = CreatePanel(_titleGroup.transform, "LogoBoltBot", Palette.MagentaHot);
+            PlaceNormalized(boltBot.GetComponent<RectTransform>(), new Vector2(0.5f, 0.53f), new Vector2(440f, 10f));
+            boltBot.transform.localRotation = Quaternion.Euler(0f, 0f, -2.5f);
+
+            // Offset magenta comic drop-shadow behind gigDash
+            var titleShadow = CreateText(_titleGroup.transform, "TitleLogoShadow", "gigDash", 104, Palette.MagentaHot, FontStyles.Bold | FontStyles.Italic);
+            PlaceNormalized(titleShadow.rectTransform, new Vector2(0.5f, 0.625f), new Vector2(720f, 140f));
+            titleShadow.rectTransform.anchoredPosition = new Vector2(6f, -6f);
+
+            var title = CreateText(_titleGroup.transform, "TitleLogo", "gigDash", 104, Palette.CreamText, FontStyles.Bold | FontStyles.Italic);
+            PlaceNormalized(title.rectTransform, new Vector2(0.5f, 0.625f), new Vector2(720f, 140f));
+
+            var sub = CreateText(_titleGroup.transform, "TitleSub", "DELIVER THE VINYL TO THE DJ", 26, Palette.AccentGold, FontStyles.Bold);
+            PlaceNormalized(sub.rectTransform, new Vector2(0.5f, 0.45f), new Vector2(700f, 45f));
 
             _titlePromptText = CreateText(_titleGroup.transform, "TitlePrompt", "PRESS SPACE OR CLICK TO RUN", 24, Palette.CyanBeat, FontStyles.Bold);
             PlaceNormalized(_titlePromptText.rectTransform, new Vector2(0.5f, 0.25f), new Vector2(650f, 45f));
@@ -154,12 +171,12 @@ namespace GigDash.UI
             _hudGroup = CreatePanel(root, "PlayingHUD", Color.clear);
             StretchFull(_hudGroup.GetComponent<RectTransform>());
 
-            var topBar = CreatePanel(_hudGroup.transform, "HudTopScrim", WithAlpha(Palette.InkOutline, 0.72f));
+            var topBar = CreatePanel(_hudGroup.transform, "HudTopScrim", WithAlpha(Palette.InkOutline, 0.78f));
             var topRect = topBar.GetComponent<RectTransform>();
             topRect.anchorMin = new Vector2(0f, 1f);
             topRect.anchorMax = new Vector2(1f, 1f);
             topRect.pivot = new Vector2(0.5f, 1f);
-            topRect.sizeDelta = new Vector2(0f, 68f);
+            topRect.sizeDelta = new Vector2(0f, 70f);
             topRect.anchoredPosition = Vector2.zero;
 
             var goal = CreateText(topBar.transform, "GoalText", "DELIVER VINYL", 20, Palette.CreamText, FontStyles.Bold);
@@ -170,7 +187,6 @@ namespace GigDash.UI
             _heartsText.alignment = TextAlignmentOptions.Left;
             PlaceAnchor(_heartsText.rectTransform, new Vector2(0f, 0.5f), new Vector2(20f, -14f), new Vector2(240f, 28f));
 
-            // Progress bar to DJ Booth
             var barBg = CreatePanel(topBar.transform, "ProgressBg", Palette.SkyTwilight);
             PlaceNormalized(barBg.GetComponent<RectTransform>(), new Vector2(0.5f, 0.5f), new Vector2(360f, 18f));
             var barFillObj = CreatePanel(barBg.transform, "ProgressFill", Palette.CyanBeat);
@@ -182,11 +198,11 @@ namespace GigDash.UI
 
             _scoreText = CreateText(topBar.transform, "ScoreText", "SCORE: 0", 24, Palette.AccentGold, FontStyles.Bold);
             _scoreText.alignment = TextAlignmentOptions.Right;
-            PlaceAnchor(_scoreText.rectTransform, new Vector2(1f, 0.5f), new Vector2(-130f, 10f), new Vector2(260f, 32f));
+            PlaceAnchor(_scoreText.rectTransform, new Vector2(1f, 0.5f), new Vector2(-130f, 11f), new Vector2(280f, 32f));
 
-            _comboText = CreateText(topBar.transform, "ComboText", "1x FLOW", 18, Palette.CyanBeat, FontStyles.Bold);
+            _comboText = CreateText(topBar.transform, "ComboText", "ON BEAT", 20, Palette.CyanBeat, FontStyles.Bold | FontStyles.Italic);
             _comboText.alignment = TextAlignmentOptions.Right;
-            PlaceAnchor(_comboText.rectTransform, new Vector2(1f, 0.5f), new Vector2(-130f, -14f), new Vector2(260f, 26f));
+            PlaceAnchor(_comboText.rectTransform, new Vector2(1f, 0.5f), new Vector2(-130f, -15f), new Vector2(280f, 28f));
 
             var pauseBtn = CreateButton(topBar.transform, "PauseBtn", "||", Palette.PropSteel, Palette.CreamText, () =>
             {
@@ -195,10 +211,9 @@ namespace GigDash.UI
             });
             PlaceAnchor(pauseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(-46f, 0f), new Vector2(54f, 40f));
 
-            // Bottom Beat Pulse Strip
             var beatStrip = CreatePanel(_hudGroup.transform, "BeatPulseStrip", Palette.MagentaHot);
             _beatPulseBar = beatStrip.GetComponent<RectTransform>();
-            PlaceNormalized(_beatPulseBar, new Vector2(0.5f, 0.05f), new Vector2(240f, 10f));
+            PlaceNormalized(_beatPulseBar, new Vector2(0.5f, 0.05f), new Vector2(260f, 10f));
         }
 
         void BuildPausePanel(Transform root)
@@ -290,7 +305,29 @@ namespace GigDash.UI
             if (gm == null) return;
 
             _scoreText.text = $"SCORE: {gm.Score}";
-            _comboText.text = gm.Combo > 1 ? $"{gm.Combo}x FLOW!" : "ON BEAT";
+            if (gm.Combo >= 3)
+            {
+                _comboText.text = $"{gm.Combo}x FEVER FLOW!";
+                _comboText.color = Palette.AccentGold;
+            }
+            else if (gm.Combo > 1)
+            {
+                _comboText.text = $"{gm.Combo}x FLOW!";
+                _comboText.color = Palette.CyanBeat;
+            }
+            else
+            {
+                _comboText.text = "ON BEAT";
+                _comboText.color = Palette.CyanBeat;
+            }
+
+            if (gm.Combo > _lastComboShown && gm.Combo > 1)
+            {
+                if (_comboPopRoutine != null) StopCoroutine(_comboPopRoutine);
+                _comboPopRoutine = StartCoroutine(PopRect(_comboText.rectTransform));
+            }
+            _lastComboShown = gm.Combo;
+
             _heartsText.text = "VINYL: " + new string('●', gm.VinylHearts) + new string('○', Mathf.Max(0, gm.maxVinylHearts - gm.VinylHearts));
             if (_progressFill != null) _progressFill.fillAmount = gm.Progress01;
 
@@ -303,6 +340,15 @@ namespace GigDash.UI
                     $"PERFECT: {gm.PerfectCount}   GOOD: {gm.GoodCount}   MISS: {gm.MissCount}\n" +
                     $"{gm.LiveRankDisplay}";
             }
+        }
+
+        IEnumerator PopRect(RectTransform rect)
+        {
+            yield return Ease.Tween(0.16f, t =>
+            {
+                float s = Mathf.Lerp(1.32f, 1f, t);
+                if (rect != null) rect.localScale = Vector3.one * s;
+            }, Ease.OutBack, unscaled: false);
         }
 
         void Update()
@@ -325,10 +371,10 @@ namespace GigDash.UI
         public void SpawnComicPopup(Vector3 worldPos, string label, Color color, float scale = 1f)
         {
             if (_popupContainer == null || Camera.main == null) return;
-            var txt = CreateText(_popupContainer, "ComicPopup", label, 28, color, FontStyles.Bold | FontStyles.Italic);
+            var txt = CreateText(_popupContainer, "ComicPopup", label, 30, color, FontStyles.Bold | FontStyles.Italic);
             txt.raycastTarget = false;
             var rect = txt.rectTransform;
-            rect.sizeDelta = new Vector2(280f, 90f);
+            rect.sizeDelta = new Vector2(300f, 95f);
             Vector2 screenPos = RectTransformUtility.WorldToScreenPoint(Camera.main, worldPos);
             RectTransformUtility.ScreenPointToLocalPointInRectangle(
                 _popupContainer.GetComponent<RectTransform>(), screenPos, Camera.main, out var localPt);
@@ -338,7 +384,7 @@ namespace GigDash.UI
 
         IEnumerator AnimatePopup(TextMeshProUGUI txt, RectTransform rect, Vector2 startPos, float targetScale)
         {
-            yield return Ease.Tween(0.18f, t =>
+            yield return Ease.Tween(0.16f, t =>
             {
                 rect.localScale = Vector3.one * (t * targetScale);
             }, Ease.OutBack, unscaled: false);
@@ -346,7 +392,7 @@ namespace GigDash.UI
             Color c = txt.color;
             yield return Ease.Tween(0.52f, t =>
             {
-                rect.anchoredPosition = startPos + Vector2.up * (58f * t);
+                rect.anchoredPosition = startPos + Vector2.up * (64f * t);
                 c.a = 1f - t;
                 txt.color = c;
             }, Ease.OutCubic, unscaled: false);
@@ -373,7 +419,6 @@ namespace GigDash.UI
             }
         }
 
-        // --- UI Factory Helpers ---
         GameObject CreatePanel(Transform parent, string name, Color color)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image));

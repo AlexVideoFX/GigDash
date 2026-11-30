@@ -2,9 +2,12 @@ Shader "GigDash/TwilightSky"
 {
     Properties
     {
-        _TopColor ("Top Sky Color", Color) = (0.23, 0.10, 0.24, 1)
+        _TopColor ("Top Sky Color", Color) = (0.12, 0.07, 0.28, 1)
+        _MidColor ("Mid Sky Color", Color) = (0.23, 0.10, 0.24, 1)
         _HorizonColor ("Horizon Color", Color) = (0.36, 0.14, 0.33, 1)
-        _BottomColor ("Bottom Color", Color) = (0.14, 0.06, 0.16, 1)
+        _BottomColor ("Bottom Color", Color) = (0.10, 0.05, 0.16, 1)
+        _CloudColor ("Cloud Color", Color) = (0.30, 0.12, 0.38, 1)
+        _StarColor ("Star Color", Color) = (1.0, 0.95, 0.76, 1)
     }
 
     SubShader
@@ -33,9 +36,19 @@ Shader "GigDash/TwilightSky"
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _TopColor;
+                half4 _MidColor;
                 half4 _HorizonColor;
                 half4 _BottomColor;
+                half4 _CloudColor;
+                half4 _StarColor;
             CBUFFER_END
+
+            float hash21(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
 
             Varyings vert(Attributes input)
             {
@@ -47,9 +60,39 @@ Shader "GigDash/TwilightSky"
 
             half4 frag(Varyings input) : SV_Target
             {
-                float y = normalize(input.dir).y;
-                half3 upper = lerp(_HorizonColor.rgb, _TopColor.rgb, saturate(y * 1.8));
-                half3 finalColor = y >= 0.0 ? upper : lerp(_HorizonColor.rgb, _BottomColor.rgb, saturate(-y * 2.0));
+                float3 d = normalize(input.dir);
+                float y = d.y;
+
+                // Stepped 16-bit twilight sky gradient
+                float yStep = floor(saturate(y * 1.4) * 14.0) / 14.0;
+                half3 upper = yStep < 0.45
+                    ? lerp(_HorizonColor.rgb, _MidColor.rgb, yStep / 0.45)
+                    : lerp(_MidColor.rgb, _TopColor.rgb, (yStep - 0.45) / 0.55);
+
+                half3 finalColor = y >= 0.0 ? upper : lerp(_HorizonColor.rgb, _BottomColor.rgb, saturate(-y * 2.5));
+
+                // Pixelated twilight cloud ribbons
+                if (y > 0.03 && y < 0.52)
+                {
+                    float2 cuv = float2(d.x * 6.5 + _Time.y * 0.015, y * 10.0);
+                    float2 ccell = floor(cuv * 6.0) / 6.0;
+                    float wave = sin(ccell.x * 2.1) * 0.5 + cos(ccell.x * 4.7 + 1.3) * 0.35;
+                    float band = smoothstep(0.20, 0.25, y + wave * 0.045) * (1.0 - smoothstep(0.32, 0.37, y + wave * 0.045));
+                    finalColor = lerp(finalColor, _CloudColor.rgb, band * 0.55);
+                }
+
+                // Crisp pixel stars in upper sky
+                if (y > 0.14)
+                {
+                    float2 suv = floor(float2(atan2(d.x, d.z) * 28.0, y * 56.0));
+                    float rnd = hash21(suv);
+                    if (rnd > 0.991)
+                    {
+                        half twinkle = 0.65h + 0.35h * sin(_Time.y * 3.0 + rnd * 60.0);
+                        finalColor = lerp(finalColor, _StarColor.rgb * 1.25h, twinkle);
+                    }
+                }
+
                 return half4(finalColor, 1.0h);
             }
             ENDHLSL
